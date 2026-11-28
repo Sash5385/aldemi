@@ -14,7 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  JUNO_REF: ccr-0afc4178-9t5dvx
+  # УВАГА: Juno і Juno-client беремо з гілки main (туди йде деплой Juno). НЕ повертати стару гілку ccr-0afc4178-9t5dvx —
+  # злиття «Alien Pressure» двічі повертали сюди старе значення, і сайт відкочувався на стару Juno.
+  JUNO_REF: main
 
 jobs:
   deploy:
