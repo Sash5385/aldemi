@@ -303,3 +303,25 @@ html:not([data-look]) .btn-lg:hover::before { left: 130%; }
 html:not([data-look]) .btn-lg:active { transform: translateY(1px) scale(.985); box-shadow: 0 4px 10px rgba(0,0,0,.35), inset 0 2px 8px rgba(0,0,0,.3); }
 html:not([data-look]) .n-grad.btn-lg { background: linear-gradient(180deg, rgba(255,255,255,.55) 0%, rgba(255,255,255,.1) 46%, rgba(0,0,0,.12) 100%), linear-gradient(135deg, #4ade80, #22d3ee);
   border-color: rgba(255,255,255,.6) !important; box-shadow: 0 12px 30px rgba(74,222,128,.45), inset 0 1px 0 rgba(255,255,255,.85), inset 0 -10px 16px rgba(0,100,80,.3); }
+
+/* ===================== МІНІМАЛІСТИЧНА ТЕМА (типова, легка: без blur/тіней/нескінченних анімацій) ===================== */
+html:not([data-look]) { --nb: #0f131c; --accent: #4ade80; --acc2: #22d3ee; --acc-hi: #86efac; --nm: #94a0b8; --nt: #e8eefc; background: var(--nb); }
+html:not([data-look]) body.neo { background: var(--nb); }
+html:not([data-look]) body.neo::before, html:not([data-look]) body.neo::after { display: none; }
+html:not([data-look]) h1, html:not([data-look]) .sec-title, html:not([data-look]) .lead, html:not([data-look]) body.neo h1 { text-shadow: none; }
+html:not([data-look]) h1 em { background: none; color: var(--accent); -webkit-text-fill-color: var(--accent); animation: none; }
+html:not([data-look]) header { background: var(--nb); backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 1px solid rgba(255,255,255,.08); }
+html:not([data-look]) .n-out, html:not([data-look]) .n-out-s, html:not([data-look]) .n-tile, html:not([data-look]) .glass {
+  background: rgba(255,255,255,.04); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; border: 1px solid rgba(255,255,255,.1); transition: border-color .2s, background .2s; }
+html:not([data-look]) .n-in { background: rgba(255,255,255,.03); box-shadow: none; border: 1px solid rgba(255,255,255,.06); }
+html:not([data-look]) .n-in.rounded-full { display: none; }
+html:not([data-look]) #projects .n-out:hover, html:not([data-look]) #services .n-out:hover, html:not([data-look]) .n-out-s:hover, html:not([data-look]) .n-tile:hover { transform: none; background: rgba(255,255,255,.07); border-color: var(--accent); box-shadow: none; }
+html:not([data-look]) .n-press:active { transform: scale(.98); box-shadow: none; }
+html:not([data-look]) .btn-lg, html:not([data-look]) .n-grad.btn-lg { background: transparent; border: 1px solid rgba(255,255,255,.25) !important; box-shadow: none; }
+html:not([data-look]) .btn-lg::before, html:not([data-look]) .btn-lg::after { display: none; }
+html:not([data-look]) .btn-lg:hover { transform: none; border-color: var(--accent) !important; }
+html:not([data-look]) .n-grad, html:not([data-look]) .n-grad.btn-lg { background: var(--accent); color: #04210f; border-color: var(--accent) !important; box-shadow: none; }
+html:not([data-look]) .n-grad:hover, html:not([data-look]) .n-grad.btn-lg:hover { background: var(--acc-hi); transform: none; box-shadow: none; }
+html:not([data-look]) .art *, html:not([data-look]) .orbit * { animation: none !important; }
+html:not([data-look]):not([data-fx-preview]) .reveal { opacity: 0; transform: translateY(12px); filter: none; transition: opacity .5s ease, transform .5s ease; transition-delay: var(--delay, 0ms); }
+html:not([data-look]):not([data-fx-preview]) .reveal.in { opacity: 1; transform: none; }
