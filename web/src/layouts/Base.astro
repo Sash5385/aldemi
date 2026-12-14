@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import { ui, localePath, type Lang } from '../i18n/ui';
+import { CONTACTS } from '../config';
 
 interface Props {
   lang: Lang;
@@ -38,78 +39,39 @@ const year = new Date().getFullYear();
     <meta property="og:description" content={desc} />
     <meta property="og:url" content={canonical} />
     <meta property="og:locale" content={lang === 'uk' ? 'uk_UA' : 'en_US'} />
-    <meta name="theme-color" content="#1e2433" />
+    <meta name="theme-color" content="#07080c" />
     <link rel="preload" href="/fonts/onest-cyrillic-800-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <script is:inline>
-      document.documentElement.classList.add("js");
-      (function () {
-        try {
-          var q = new URLSearchParams(location.search).get("fx");
-          if (q === "0") sessionStorage.removeItem("fx");
-          else if (q) sessionStorage.setItem("fx", q);
-          var f = sessionStorage.getItem("fx");
-          var lq = new URLSearchParams(location.search).get("look");
-          if (lq === "0") sessionStorage.removeItem("look");
-          else if (lq) sessionStorage.setItem("look", lq);
-          var lk = sessionStorage.getItem("look");
-          if (lk) document.documentElement.setAttribute("data-look", lk);
-          document.documentElement.setAttribute("data-fx", f || "23");
-          if (f) document.documentElement.setAttribute("data-fx-preview", "1");
-        } catch (e) {}
-      })();
-    </script>
+    <script is:inline>document.documentElement.classList.add("js");</script>
   </head>
-  <body class="neo min-h-screen antialiased">
-    <div class="bg" aria-hidden="true"><i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i></div>
-    <div id="fxbar" aria-hidden="true"></div>
-    <header class="sticky top-0 z-20 bg-[#1e2433]/90 backdrop-blur-md">
-      <nav class="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-        <a href={`${home}#contact`} class="n-out-s n-press grid h-11 w-11 place-items-center rounded-full text-[var(--nm)]" aria-label={tr['nav.contact']}>✉</a>
-        <a href={home} class="text-lg font-extrabold tracking-tight">Al<span class="text-[var(--accent)]">Demi</span></a>
-        <div class="flex items-center gap-2">
-          <a href="/alien-pressure/" target="_blank" rel="noopener" class="n-out-s n-press grid h-11 place-items-center rounded-full px-3 text-xs font-extrabold text-[var(--accent)]">
-            ▶ {tr['nav.game']}
-          </a>
-          <a href={localePath(other, path)} hreflang={other} class="n-out-s n-press grid h-11 w-11 place-items-center rounded-full text-xs font-extrabold text-[var(--nm)]">
-            {other === 'uk' ? 'UA' : 'EN'}
-          </a>
+  <body class="min-h-screen antialiased">
+    <header class="sticky top-0 z-20 border-b border-[var(--line)] bg-[#07080c]/85 backdrop-blur-md">
+      <nav class="mono mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 text-[13px]">
+        <a href={home} class="font-bold text-[var(--accent)]">~/aldemi</a>
+        <div class="flex items-center gap-4 text-[var(--mu)] sm:gap-5">
+          <a href={`${home}#projects`} class="hidden hover:text-[var(--tx)] sm:inline">{tr['nav.projects']}</a>
+          <a href={`${home}#demo`} class="hidden hover:text-[var(--tx)] sm:inline">{tr['nav.demo']}</a>
+          <a href="/alien-pressure/" target="_blank" rel="noopener" class="text-[#a3e635] hover:brightness-125">▶ {tr['nav.game']}</a>
+          <a href={localePath(other, path)} hreflang={other} class="rounded-md border border-[var(--line2)] px-2 py-1 hover:text-[var(--tx)]">{other}</a>
         </div>
       </nav>
     </header>
     <main>
       <slot />
     </main>
-    <footer class="py-8 text-center text-sm text-[var(--nm)]">
-      © {year} AlDemi · <a href="https://commons.wikimedia.org/wiki/File:Free_Green_Spring_Leaves_on_Blue_Creative_Commons_(5653974533).jpg" class="underline opacity-70" rel="noopener">Photo: Wikimedia Commons, CC BY 2.0</a>
+    <footer id="contact" class="mono mx-auto max-w-5xl px-4 pb-10 text-[13px] text-[var(--mu)]">
+      <div class="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--line)] pt-10">
+        <span>© {year} AlDemi</span>
+        <span class="flex flex-wrap gap-4">
+          <a href={`mailto:${CONTACTS.email}`} class="hover:text-[var(--accent)]">{CONTACTS.email}</a>
+          {!CONTACTS.telegram.includes('USERNAME') && <a href={CONTACTS.telegram} target="_blank" rel="noopener" class="hover:text-[var(--accent)]">telegram</a>}
+        </span>
+      </div>
     </footer>
     <script>
-      const root = document.documentElement;
-      let tick = false;
-      const upd = () => {
-        const sy = window.scrollY || 0, max = Math.max(1, root.scrollHeight - innerHeight);
-        root.style.setProperty('--p', Math.min(1, sy / max).toFixed(4));
-        root.style.setProperty('--syn', sy.toFixed(0));
-      };
-      addEventListener('scroll', () => { if (!tick) { tick = true; requestAnimationFrame(() => { upd(); tick = false; }); } }, { passive: true });
-      addEventListener('resize', upd); upd();
       const io = new IntersectionObserver((es) => es.forEach((e) => {
         if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
       }), { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
       document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
-      const fx = Number(root.dataset.fx || 0);
-      if (fx && root.dataset.fxPreview) {
-        const names = ['', 'Підйом', 'Повільна поява', 'Зліва', 'Зліва / справа', 'Наближення', 'Віддалення', '3D-фліп вгору', '3D-поворот картки', 'Підйом з нахилом', 'Видавлювання (неоморф)', 'З розмиття', 'Шторка знизу', 'Коло', 'Пружина', 'Падіння зверху', 'Розгойдування', 'Скіс', 'Прив’язка до скролу', 'Паралакс секцій', '3D-нахил + стиснення hero', '3D-падіння згори', 'З глибини', 'Поп', 'Розгортання вбік', 'Розгортання вниз', 'Переворот 180°', 'Глітч', 'Шторка зліва', 'Діагональ', 'Спалах', 'Пружина справа', 'З ч/б у колір', 'З кута', 'Сплющення', 'Сходинки', 'Вдавлене → випукле', 'Виїзд при скролі', '3D-карусель', 'Фокус у центрі', 'Стопка карток'];
-        const go = (n: number) => `${location.pathname}?fx=${((n + 39) % 40) + 1}`;
-        const bar = document.createElement('div');
-        bar.id = 'fxbar-switch';
-        bar.innerHTML = `<a href="${go(fx - 1)}">‹</a><span><b>${fx}</b>/40 · ${names[fx] ?? ''}</span><a href="${go(fx + 1)}">›</a><a href="${location.pathname}?fx=0" title="off">✕</a>`;
-        document.body.appendChild(bar);
-      }
-      document.querySelectorAll<HTMLElement>('.spot').forEach((el) => el.addEventListener('pointermove', (ev) => {
-        const r = el.getBoundingClientRect();
-        el.style.setProperty('--x', `${ev.clientX - r.left}px`);
-        el.style.setProperty('--y', `${ev.clientY - r.top}px`);
-      }));
     </script>
   </body>
 </html>
