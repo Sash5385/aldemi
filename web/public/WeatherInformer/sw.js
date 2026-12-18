@@ -1,0 +1,29 @@
+// Service worker: оболочка приложения работает офлайн; данные кэширует само приложение (localStorage).
+const VERSION = 'wi-v1';
+const SHELL = ['/WeatherInformer', 'css/app.css', 'js/app.js', 'js/themes.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  const sameOrigin = url.origin === self.location.origin;
+  const isFont = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
+  // API (новости, погода) — всегда сеть: офлайн-данные держит приложение.
+  if (sameOrigin && url.pathname.includes('/api/')) return;
+  if (!sameOrigin && !isFont) return;
+  // stale-while-revalidate: быстро из кэша, обновление в фоне.
+  e.respondWith(caches.open(VERSION).then(async (cache) => {
+    const cached = await cache.match(req, { ignoreSearch: sameOrigin });
+    const net = fetch(req).then((res) => {
+      if (res.ok || res.type === 'opaque') cache.put(req, res.clone());
+      return res;
+    }).catch(() => cached);
+    return cached || net;
+  }));
+});

@@ -33,5 +33,7 @@ jobs:
         run: cd _juno-client && npm ci && VITE_BASE=/junoclient/ npm run build
       - name: Build site
         run: JUNO_DIR=$PWD/_juno JUNO_CLIENT_DIR=$PWD/_juno-client JUNO_ADMIN_DIST=$PWD/_juno/dist JUNO_CLIENT_DIST=$PWD/_juno-client/dist bash scripts/build.sh
+      - name: Deploy weather news function (/WeatherInformer)
+        run: npm ci --prefix functions && npx firebase-tools deploy --only functions:weather --config firebase.deploy.json --project juno-booking --token "${{ secrets.FIREBASE_TOKEN }}"
       - name: Deploy
         run: npx firebase-tools deploy --only hosting:aldemi --config firebase.deploy.json --project juno-booking --token "${{ secrets.FIREBASE_TOKEN }}"

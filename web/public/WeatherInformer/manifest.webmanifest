@@ -1,0 +1,16 @@
+{
+  "name": "WeatherInformer — погода і новини",
+  "short_name": "Погода",
+  "description": "Прогноз погоди на 16 днів і головні новини українською",
+  "lang": "uk",
+  "start_url": "/WeatherInformer",
+  "scope": "/WeatherInformer",
+  "display": "standalone",
+  "background_color": "#1E2A38",
+  "theme_color": "#1E2A38",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

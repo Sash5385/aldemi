@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<base href="/WeatherInformer/">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Погода і новини — WeatherInformer</title>
+<meta name="description" content="Прогноз погоди на 16 днів і головні новини українською.">
+<meta name="theme-color" content="#1E2A38">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,1,0&display=block">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<main id="view" aria-live="polite"></main>
+<nav class="tabs neu" role="tablist">
+  <button class="tab" data-tab="weather" role="tab"><span class="ms">wb_sunny</span>Погода</button>
+  <button class="tab" data-tab="news" role="tab"><span class="ms">article</span>Новини</button>
+</nav>
+<div id="modal" class="modal" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

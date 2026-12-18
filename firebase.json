@@ -1,4 +1,11 @@
 {
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "weather",
+      "ignore": ["node_modules", "*.test.js"]
+    }
+  ],
   "hosting": {
     "site": "aldemi",
     "public": "dist",
@@ -10,6 +17,11 @@
       "**/node_modules/**"
     ],
     "rewrites": [
+      {
+        "source": "/WeatherInformer/api/news.php",
+        "function": "weatherNews",
+        "region": "europe-west1"
+      },
       {
         "source": "/api/contact",
         "function": "submitContact",
@@ -29,6 +41,17 @@
       }
     ],
     "headers": [
+      {
+        "source": "/WeatherInformer",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      },
+      {
+        "source": "/WeatherInformer/sw.js",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-cache" },
+          { "key": "Service-Worker-Allowed", "value": "/WeatherInformer" }
+        ]
+      },
       {
         "source": "**/*.html",
         "headers": [

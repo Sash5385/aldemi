@@ -1,0 +1,515 @@
+// WeatherInformer — веб-версия. Без сборки: обычные ES-модули.
+import { THEMES } from './themes.js';
+
+/* ---------- утилиты ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const round = (n) => Math.round(n);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('wi_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('wi_' + k, JSON.stringify(v)); } catch { /* переполнено — не критично */ } },
+};
+async function getJson(url, signal) {
+  const r = await fetch(url, { signal });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+const isOffline = (e) => !navigator.onLine || e instanceof TypeError;
+
+/* ---------- погода: коды WMO ---------- */
+function wInfo(code, isDay = true) {
+  const rain = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82];
+  const snow = [71, 73, 75, 77, 85, 86];
+  const desc = {
+    0: 'Ясно', 1: 'Переважно ясно', 2: 'Мінлива хмарність', 3: 'Хмарно', 45: 'Туман', 48: 'Туман',
+    51: 'Мряка', 53: 'Мряка', 55: 'Мряка', 56: 'Крижана мряка', 57: 'Крижана мряка',
+    61: 'Дощ', 63: 'Дощ', 65: 'Дощ', 66: 'Крижаний дощ', 67: 'Крижаний дощ',
+    71: 'Сніг', 73: 'Сніг', 75: 'Сніг', 77: 'Снігова крупа', 80: 'Зливи', 81: 'Зливи', 82: 'Зливи',
+    85: 'Снігопад', 86: 'Снігопад', 95: 'Гроза', 96: 'Гроза з градом', 99: 'Гроза з градом',
+  }[code] ?? '—';
+  if (code === 0) return { desc, icon: isDay ? 'clear_day' : 'bedtime', color: '#FFD060', anim: isDay ? 'a-spin' : 'a-float' };
+  if (code === 1 || code === 2) return { desc, icon: isDay ? 'partly_cloudy_day' : 'partly_cloudy_night', color: code === 1 ? '#FFD060' : '#90CAF9', anim: 'a-float' };
+  if (code === 3) return { desc, icon: 'cloud', color: '#B0BEC5', anim: 'a-float' };
+  if (code === 45 || code === 48) return { desc, icon: 'foggy', color: '#B0BEC5', anim: 'a-float' };
+  if (rain.includes(code)) return { desc, icon: 'rainy', color: '#64B5F6', anim: 'a-pulse' };
+  if (snow.includes(code)) return { desc, icon: 'weather_snowy', color: '#E0F7FA', anim: 'a-pulse' };
+  if (code >= 95) return { desc, icon: 'thunderstorm', color: '#FFB74D', anim: 'a-flash' };
+  return { desc, icon: 'air', color: '#80CBC4', anim: '' };
+}
+// В светлых темах яркие цвета погоды (снег, облака) сливаются с фоном — затемняем.
+const isDarkTheme = () => (THEMES.find((t) => t.id === state.theme) || THEMES[0]).dark;
+const tone = (c) => (isDarkTheme() ? c : `color-mix(in srgb, ${c} 70%, #000)`);
+const windDir = (deg) => ['Пн', 'ПнСх', 'Сх', 'ПдСх', 'Пд', 'ПдЗх', 'Зх', 'ПнЗх'][Math.floor((((deg % 360) + 360) % 360 + 22.5) / 45) % 8];
+
+/*
+ * Время. Open-Meteo (timezone=auto) отдаёт местное время локации без зоны: "2026-12-16T13:00".
+ * Показываем его как есть: строки не переводим в часовой пояс браузера.
+ * «Сейчас» в поясе локации = Date.now() + utc_offset, читаем через getUTC*.
+ */
+const pad = (n) => String(n).padStart(2, '0');
+function localNowKey(offsetSec) {
+  const d = new Date(Date.now() + offsetSec * 1000);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:00`;
+}
+const dateUtc = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const fDow = new Intl.DateTimeFormat('uk', { weekday: 'short', timeZone: 'UTC' });
+const fFull = new Intl.DateTimeFormat('uk', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const fStamp = new Intl.DateTimeFormat('uk', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const hhmm = (t) => (t ? t.slice(11, 16) : '');
+function addDays(ymd, n) { const d = dateUtc(ymd); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function dayLabel(ymd, today) {
+  if (ymd === today) return 'Сьогодні';
+  if (ymd === addDays(today, 1)) return 'Завтра';
+  return cap(fDow.format(dateUtc(ymd)));
+}
+
+/* ---------- состояние ---------- */
+const DEFAULT_LOC = { name: 'Київ', lat: 50.4501, lon: 30.5234, gps: false };
+const state = {
+  tab: location.hash === '#news' ? 'news' : 'weather',
+  theme: store.get('theme', 'DARK'),
+  loc: store.get('loc', DEFAULT_LOC),
+  weather: store.get('weather', null),
+  wLoading: false,
+  wMsg: null,
+  search: { open: false, q: '', results: [] },
+  news: { group: 'topics', feed: 'g_world', items: [], loading: false, notice: null },
+};
+if (state.weather) state.weather.fromCache = true;
+
+/* ---------- темы ---------- */
+function applyTheme(id) {
+  const t = THEMES.find((x) => x.id === id) || THEMES[0];
+  const s = document.documentElement.style;
+  s.setProperty('--bg', t.background);
+  s.setProperty('--surface', t.surface);
+  s.setProperty('--sl', t.surfaceLight);
+  s.setProperty('--sd', t.surfaceDark);
+  s.setProperty('--accent', t.accent);
+  s.setProperty('--text', t.onBackground);
+  s.setProperty('--sub', t.onSurface);
+  document.documentElement.style.colorScheme = t.dark ? 'dark' : 'light';
+  $('meta[name=theme-color]').setAttribute('content', t.background);
+  state.theme = t.id;
+  store.set('theme', t.id);
+}
+
+/* ---------- погода: данные ---------- */
+const FORECAST = 'https://api.open-meteo.com/v1/forecast';
+function mapForecast(r, name, lat, lon) {
+  const H = r.hourly, D = r.daily, C = r.current;
+  return {
+    name, lat, lon,
+    offset: r.utc_offset_seconds || 0,
+    updatedAt: Date.now(),
+    current: {
+      temp: C.temperature_2m, feels: C.apparent_temperature, humidity: C.relative_humidity_2m,
+      wind: C.wind_speed_10m, windDir: C.wind_direction_10m, pressure: C.surface_pressure,
+      code: C.weather_code, day: C.is_day === 1,
+    },
+    hourly: H.time.map((t, i) => ({
+      t, temp: H.temperature_2m[i], code: H.weather_code[i] ?? 0,
+      pop: H.precipitation_probability?.[i] ?? 0, day: (H.is_day?.[i] ?? 1) === 1,
+    })).filter((h) => h.temp != null),
+    daily: D.time.map((d, i) => ({
+      d, max: D.temperature_2m_max[i], min: D.temperature_2m_min[i], code: D.weather_code[i] ?? 0,
+      sum: D.precipitation_sum?.[i] ?? 0, sunrise: D.sunrise?.[i] ?? null, sunset: D.sunset?.[i] ?? null,
+    })).filter((x) => x.max != null && x.min != null),
+  };
+}
+async function fetchForecast(lat, lon, name) {
+  const q = new URLSearchParams({
+    latitude: lat, longitude: lon,
+    current: 'temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure,weather_code,is_day',
+    hourly: 'temperature_2m,weather_code,precipitation_probability,is_day',
+    daily: 'temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,sunrise,sunset',
+    timezone: 'auto', forecast_days: 16, wind_speed_unit: 'ms',
+  });
+  return mapForecast(await getJson(`${FORECAST}?${q}`), name, lat, lon);
+}
+function currentPosition() {
+  return new Promise((res) => {
+    if (!navigator.geolocation) return res(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => res({ lat: p.coords.latitude, lon: p.coords.longitude }),
+      (e) => res({ error: e.code === 1 ? 'denied' : 'failed' }),
+      { timeout: 10000, maximumAge: 10 * 60 * 1000, enableHighAccuracy: false },
+    );
+  });
+}
+async function reverseCity(lat, lon) {
+  try {
+    const r = await getJson(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=uk`);
+    return r.city || r.locality || r.principalSubdivision || 'Поточна локація';
+  } catch { return 'Поточна локація'; }
+}
+
+let refreshSeq = 0;
+async function refreshWeather() {
+  const seq = ++refreshSeq;
+  state.wLoading = true;
+  render();
+  let { name, lat, lon, gps } = state.loc;
+  let notice = null;
+  if (gps) {
+    const p = await currentPosition();
+    if (p && !p.error) {
+      lat = p.lat; lon = p.lon;
+      name = await reverseCity(lat, lon);
+    } else {
+      notice = p?.error === 'denied' ? 'Доступ до геолокації не надано' : `Не вдалося визначити місцезнаходження — показую ${name}`;
+    }
+  }
+  try {
+    const w = await fetchForecast(lat, lon, name);
+    if (seq !== refreshSeq) return;
+    state.weather = w;
+    state.loc = { name, lat, lon, gps };
+    store.set('weather', w);
+    store.set('loc', state.loc);
+    state.wMsg = notice;
+  } catch (e) {
+    if (seq !== refreshSeq) return;
+    const c = state.weather;
+    const near = c && Math.abs(c.lat - lat) < 0.05 && Math.abs(c.lon - lon) < 0.05;
+    if (near) {
+      c.fromCache = true;
+      state.wMsg = notice || `Немає з'єднання · дані від ${fStamp.format(c.updatedAt)}`;
+    } else {
+      state.weather = near ? c : null;
+      state.wMsg = isOffline(e) ? "Немає з'єднання з інтернетом" : 'Не вдалося завантажити прогноз';
+    }
+  }
+  state.wLoading = false;
+  render();
+}
+
+let searchTimer = 0, searchAbort = null;
+function onSearchInput(q) {
+  state.search.q = q;
+  clearTimeout(searchTimer);
+  searchAbort?.abort();
+  if (q.trim().length < 2) { state.search.results = []; renderResults(); return; }
+  searchTimer = setTimeout(async () => {
+    searchAbort = new AbortController();
+    try {
+      const r = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q.trim())}&count=6&language=uk`, searchAbort.signal);
+      state.search.results = r.results || [];
+    } catch (e) { if (e.name === 'AbortError') return; state.search.results = []; }
+    renderResults();
+  }, 300);
+}
+function selectCity(i) {
+  const r = state.search.results[i];
+  if (!r) return;
+  state.loc = { name: r.name, lat: r.latitude, lon: r.longitude, gps: false };
+  store.set('loc', state.loc);
+  state.search = { open: false, q: '', results: [] };
+  refreshWeather();
+}
+
+/* ---------- погода: отрисовка ---------- */
+function upcomingHours(w, n = 24) {
+  const from = localNowKey(w.offset);
+  return w.hourly.filter((h) => h.t >= from).slice(0, n);
+}
+const badge = (emoji, text, color) => `<span class="badge" style="color:${tone(color)};background:${color}26">${emoji} ${esc(text)}</span>`;
+function hourChip(h) {
+  const i = wInfo(h.code, h.day);
+  return `<div class="hour" style="background:${i.color}14">
+    <div class="small muted">${hhmm(h.t)}</div>
+    <span class="ms" style="color:${tone(i.color)}" title="${esc(i.desc)}">${i.icon}</span>
+    <div class="t">${round(h.temp)}°</div>
+    ${h.pop > 0 ? `<div class="rain">${h.pop}%</div>` : ''}
+  </div>`;
+}
+
+function weatherView() {
+  const { loc, weather: w, search: s } = state;
+  const top = `
+    <div class="row top">
+      <button class="circle neu" data-act="search" aria-label="Пошук міста"><span class="ms">${s.open ? 'close' : 'search'}</span></button>
+      <div class="pill neu grow">
+        ${s.open
+          ? `<input id="q" type="search" autocomplete="off" placeholder="Введіть місто…" value="${esc(s.q)}" aria-label="Місто">`
+          : `<span class="ms" style="color:var(--accent);font-size:16px">location_on</span><span class="ellipsis" style="font-weight:500">${esc(loc.name)}</span>`}
+      </div>
+      <button class="circle neu" data-act="settings" aria-label="Налаштування"><span class="ms">settings</span></button>
+    </div>
+    <div id="results"></div>
+    <div class="row top">
+      <button class="circle sm neu" data-act="gps" aria-label="Геолокація" style="color:${loc.gps ? 'var(--accent)' : 'var(--sub)'}"><span class="ms" style="font-size:18px">my_location</span></button>
+      <div class="grow notice">${w && state.wMsg ? esc(state.wMsg) : ''}</div>
+      <button class="circle sm neu" data-act="refresh" aria-label="Оновити"><span class="ms ${state.wLoading ? 'a-spin' : ''}" style="font-size:18px">refresh</span></button>
+    </div>`;
+
+  if (!w) {
+    return top + (state.wMsg && !state.wLoading
+      ? `<div class="center"><div><div class="error">${esc(state.wMsg)}</div><button class="link" data-act="refresh">Спробувати ще</button></div></div>`
+      : `<div class="center"><div class="spinner"></div></div>`);
+  }
+  const c = w.current, ci = wInfo(c.code, c.day);
+  const today = localNowKey(w.offset).slice(0, 10);
+  const hours = upcomingHours(w);
+  return top + `
+  <div class="stack">
+    <section class="hero" style="background:linear-gradient(135deg,var(--surface),${ci.color}2e,var(--surface))">
+      <span class="ms icon ${ci.anim}" data-act="love" style="color:${tone(ci.color)}" title="${esc(ci.desc)}">${ci.icon}</span>
+      <div class="grow">
+        <div class="temp">${round(c.temp)}°</div>
+        <div style="color:${tone(ci.color)};font-weight:500;font-size:13px">${esc(ci.desc)}</div>
+        <div class="muted" style="font-size:12px">Відчувається як ${round(c.feels)}°</div>
+      </div>
+      <div class="badges">
+        ${badge('💧', c.humidity + '%', '#64B5F6')}
+        ${badge('💨', round(c.wind) + ' м/с', '#80CBC4')}
+        ${badge('🌡', round(c.pressure) + ' гПа', '#FFB74D')}
+        ${badge('🧭', windDir(c.windDir), '#CE93D8')}
+      </div>
+    </section>
+    ${hours.length ? `<section class="neu card"><div class="title">ПО ГОДИНАХ</div><div class="hours">${hours.map(hourChip).join('')}</div></section>` : ''}
+    <section class="neu card"><div class="title" style="--bar:#FFB74D">${w.daily.length} ДНІВ</div>
+      ${w.daily.map((d, i) => {
+        const di = wInfo(d.code);
+        return `<button class="day" data-act="day" data-i="${i}">
+          <span class="dn">${dayLabel(d.d, today)}</span>
+          <span class="ms" style="color:${tone(di.color)}">${di.icon}</span>
+          <span class="grow"><span class="small muted ellipsis" style="display:block">${esc(di.desc)}</span>
+            ${d.sum > 0 ? `<span class="rain">☔ ${d.sum.toFixed(1)} мм</span>` : ''}</span>
+          <span class="range"><span class="muted">${round(d.min)}°</span> <span class="muted" style="opacity:.4">—</span> <b>${round(d.max)}°</b></span>
+        </button>`;
+      }).join('')}
+    </section>
+  </div>`;
+}
+
+function renderResults() {
+  const el = $('#results');
+  if (!el) return;
+  const r = state.search.results;
+  el.className = state.search.open && r.length ? 'neu results' : '';
+  el.innerHTML = state.search.open ? r.map((x, i) => {
+    const sub = [x.admin1, x.country].filter(Boolean).join(', ');
+    return `<button data-act="city" data-i="${i}"><span class="ms" style="color:var(--accent);font-size:16px">location_on</span><span class="ellipsis">${esc(x.name)}${sub ? `<span class="muted">, ${esc(sub)}</span>` : ''}</span></button>`;
+  }).join('') : '';
+}
+
+/* ---------- новости ---------- */
+const FEEDS = {
+  topics: [['g_world', 'Світ'], ['g_top', 'Головне'], ['g_ua', 'Україна'], ['g_biz', 'Економіка'], ['g_tech', 'Технології'],
+    ['g_sci', 'Наука'], ['g_health', "Здоров'я"], ['g_sport', 'Спорт'], ['g_ent', 'Культура']],
+  media: [['m_all', 'Усі медіа'], ['m_0', 'BBC Україна'], ['m_1', 'Суспільне'], ['m_2', 'Українська правда'],
+    ['m_3', 'Європейська правда'], ['m_4', 'DW'], ['m_5', 'Укрінформ']],
+};
+const GROUPS = [['topics', 'Теми'], ['media', 'Медіа']];
+const lastFeed = { topics: 'g_world', media: 'm_all' };
+const memNews = new Map();
+let newsSeq = 0;
+
+function relTime(ms) {
+  if (!ms) return '';
+  const m = Math.floor((Date.now() - ms) / 60000);
+  if (m < 1) return 'щойно';
+  if (m < 60) return `${m} хв тому`;
+  if (m < 1440) return `${Math.floor(m / 60)} год тому`;
+  return fStamp.format(ms);
+}
+
+async function loadNews(force = false) {
+  const n = state.news, id = n.feed, seq = ++newsSeq;
+  const mem = memNews.get(id);
+  if (!force && mem && Date.now() - mem.at < 10 * 60 * 1000) {
+    Object.assign(n, { items: mem.items, loading: false, notice: null });
+    return render();
+  }
+  if (!n.items.length) {
+    const saved = store.get('news_' + id, null);
+    if (saved) n.items = saved.items;
+  }
+  n.loading = true; n.notice = null;
+  render();
+  try {
+    const r = await getJson(`api/news.php?feed=${encodeURIComponent(id)}`);
+    if (seq !== newsSeq) return;
+    n.items = r.items || [];
+    memNews.set(id, { at: Date.now(), items: n.items });
+    store.set('news_' + id, { items: n.items.slice(0, 60), updatedAt: r.updatedAt || Date.now() });
+  } catch (e) {
+    if (seq !== newsSeq) return;
+    const saved = store.get('news_' + id, null);
+    if (saved && n.items.length) n.notice = `Немає з'єднання · новини від ${fStamp.format(saved.updatedAt)}`;
+    else n.notice = isOffline(e) ? "Немає з'єднання з інтернетом" : 'Не вдалося завантажити новини';
+  }
+  n.loading = false;
+  render();
+}
+function selectFeed(id) {
+  const n = state.news;
+  if (id === n.feed) return;
+  const group = FEEDS.media.some(([f]) => f === id) ? 'media' : 'topics';
+  lastFeed[group] = id;
+  Object.assign(n, { group, feed: id, items: [], notice: null });
+  window.scrollTo(0, 0);
+  loadNews();
+}
+
+function newsView() {
+  const n = state.news, w = state.weather;
+  let strip = '<span class="grow muted">Погода завантажується…</span>';
+  if (w) {
+    const c = w.current, i = wInfo(c.code, c.day), d = w.daily[0];
+    strip = `<span class="ms" style="color:${tone(i.color)}">${i.icon}</span>
+      <span style="font-size:24px;font-weight:300">${round(c.temp)}°</span>
+      <span class="grow"><span class="ellipsis" style="display:block;font-weight:500">${esc(state.loc.name)}</span>
+        <span class="ellipsis small" style="display:block;color:${tone(i.color)}">${esc(i.desc)}${d ? ` · ${round(d.min)}…${round(d.max)}°` : ''}</span></span>`;
+  }
+  const chips = (list, strong, cur, act) => list.map(([id, t]) =>
+    `<button class="chip ${strong ? 'strong' : ''} ${id === cur ? 'on' : ''}" data-act="${act}" data-id="${id}">${esc(t)}</button>`).join('');
+
+  let body;
+  if (!n.items.length && n.loading) body = '<div class="center"><div class="spinner"></div></div>';
+  else if (!n.items.length) body = `<div class="center"><div><div class="${n.notice ? 'error' : 'muted'}">${esc(n.notice || 'Новин поки немає')}</div><button class="link" data-act="news-refresh">Спробувати ще</button></div></div>`;
+  else body = `<div class="stack">
+      <div class="row"><span class="grow notice">${esc(n.notice || '')}</span>
+        <button class="circle sm neu" data-act="news-refresh" aria-label="Оновити"><span class="ms ${n.loading ? 'a-spin' : ''}" style="font-size:18px">refresh</span></button></div>
+      ${n.items.map((x) => {
+        const meta = [x.source, relTime(x.publishedAt)].filter(Boolean).join(' · ');
+        const img = x.imageUrl && x.imageUrl.startsWith('https://')
+          ? `<img src="${esc(x.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
+        return `<a class="news neu" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">${img}
+          <div class="body">${meta ? `<div class="meta ellipsis">${esc(meta)}</div>` : ''}<h3>${esc(x.title)}</h3>${x.summary ? `<p>${esc(x.summary)}</p>` : ''}</div></a>`;
+      }).join('')}
+    </div>`;
+
+  return `<button class="strip neu row" data-act="tab" data-tab="weather">${strip}<span class="ms" style="color:var(--accent)">chevron_right</span></button>
+    <div class="chips" style="margin-top:12px">${chips(GROUPS, true, n.group, 'group')}</div>
+    <div class="chips">${chips(FEEDS[n.group], false, n.feed, 'feed')}</div>
+    <div style="margin-top:6px">${body}</div>`;
+}
+
+/* ---------- модальные окна ---------- */
+function openModal(html) {
+  const m = $('#modal');
+  m.innerHTML = html;
+  m.hidden = false;
+}
+function closeModal() { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; }
+
+function dayModal(i) {
+  const w = state.weather, d = w?.daily[i];
+  if (!d) return;
+  const di = wInfo(d.code);
+  const hours = w.hourly.filter((h) => h.t.startsWith(d.d));
+  openModal(`<div class="sheet neu" role="dialog" aria-label="Прогноз на день">
+    <div class="row"><div class="grow"><div style="font-size:17px;font-weight:600">${cap(fFull.format(dateUtc(d.d)))}</div>
+      <div style="color:${tone(di.color)}">${esc(di.desc)}</div></div><span class="ms" style="font-size:56px;color:${tone(di.color)}">${di.icon}</span></div>
+    <div class="row" style="margin-top:16px;flex-wrap:wrap;gap:8px">${badge('🔺', round(d.max) + '°', '#FFB74D')}${badge('🔻', round(d.min) + '°', '#64B5F6')}
+      ${d.sum > 0 ? badge('☔', d.sum.toFixed(1) + ' мм', '#64B5F6') : ''}${d.sunrise ? badge('🌅', hhmm(d.sunrise), '#FFD060') : ''}${d.sunset ? badge('🌇', hhmm(d.sunset), '#FF8866') : ''}</div>
+    ${hours.length ? `<div class="title" style="margin-top:18px">ПО ГОДИНАХ</div><div class="hours">${hours.map(hourChip).join('')}</div>` : ''}
+  </div>`);
+}
+
+function settingsModal() {
+  openModal(`<div class="sheet neu" role="dialog" aria-label="Налаштування">
+    <div class="row" style="margin-bottom:16px"><div class="grow" style="font-size:20px;font-weight:600">Тема</div>
+      <button class="circle neu" data-act="close" aria-label="Закрити"><span class="ms">close</span></button></div>
+    <div class="themes">${THEMES.map((t) => `<button class="theme" data-act="theme" data-id="${t.id}" style="background:${t.background};color:${t.onBackground}">
+      <span class="dots"><i style="background:${t.accent}"></i><i style="background:${t.surfaceLight}"></i><i style="background:${t.surfaceDark}"></i></span>
+      <span class="row"><b class="grow">${esc(t.name)}</b>${t.id === state.theme ? `<span class="ms" style="color:${t.accent}">check</span>` : ''}</span></button>`).join('')}</div>
+  </div>`);
+}
+
+function loveModal() {
+  openModal(`<div class="love" data-act="close"><div>
+    <span class="ms heart">favorite</span>
+    <div style="color:#5566AA;font-size:15px;font-weight:300;margin-top:14px">Люблю тебе,</div>
+    <div style="color:#7755CC;font-size:19px;font-weight:700">Танюшенька моя</div></div></div>`);
+}
+
+/* ---------- отрисовка и события ---------- */
+function render() {
+  const view = $('#view');
+  const hadFocus = document.activeElement?.id === 'q';
+  view.innerHTML = state.tab === 'news' ? newsView() : weatherView();
+  document.querySelectorAll('.tab').forEach((b) => {
+    const on = b.dataset.tab === state.tab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on);
+  });
+  if (state.tab === 'weather') {
+    renderResults();
+    const q = $('#q');
+    if (q && hadFocus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  }
+}
+
+function setTab(tab) {
+  if (state.tab === tab) return;
+  state.tab = tab;
+  history.replaceState(null, '', location.pathname + location.search + (tab === 'news' ? '#news' : ''));
+  window.scrollTo(0, 0);
+  render();
+  if (tab === 'news' && !state.news.items.length && !state.news.loading) loadNews();
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act], .tab');
+  if (!el) {
+    if (e.target.id === 'modal') closeModal();
+    return;
+  }
+  if (el.classList.contains('tab')) return setTab(el.dataset.tab);
+  const act = el.dataset.act;
+  switch (act) {
+    case 'search': {
+      const open = !state.search.open;
+      state.search = { open, q: '', results: [] };
+      render();
+      if (open) $('#q')?.focus();
+      break;
+    }
+    case 'city': selectCity(Number(el.dataset.i)); break;
+    case 'gps':
+      state.loc = { ...state.loc, gps: !state.loc.gps };
+      store.set('loc', state.loc);
+      refreshWeather();
+      break;
+    case 'refresh': refreshWeather(); break;
+    case 'settings': settingsModal(); break;
+    case 'theme': applyTheme(el.dataset.id); settingsModal(); render(); break;
+    case 'day': dayModal(Number(el.dataset.i)); break;
+    case 'love': loveModal(); break;
+    case 'close': closeModal(); break;
+    case 'tab': setTab(el.dataset.tab); break;
+    case 'group': {
+      const g = el.dataset.id;
+      if (g !== state.news.group) selectFeed(lastFeed[g]);
+      break;
+    }
+    case 'feed': selectFeed(el.dataset.id); break;
+    case 'news-refresh': loadNews(true); break;
+  }
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'q') onSearchInput(e.target.value); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!$('#modal').hidden) closeModal();
+    else if (state.search.open) { state.search = { open: false, q: '', results: [] }; render(); }
+  }
+  if (e.key === 'Enter' && e.target.id === 'q' && state.search.results.length) selectCity(0);
+});
+window.addEventListener('hashchange', () => setTab(location.hash === '#news' ? 'news' : 'weather'));
+document.addEventListener('visibilitychange', () => {
+  // Вернулись в приложение спустя 30+ минут — обновить прогноз.
+  if (document.visibilityState === 'visible' && state.weather && Date.now() - state.weather.updatedAt > 30 * 60 * 1000) refreshWeather();
+});
+
+/* ---------- старт ---------- */
+applyTheme(state.theme);
+render();
+refreshWeather();
+if (state.tab === 'news') loadNews();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js', { scope: '/WeatherInformer' }).catch(() => {});
+}
