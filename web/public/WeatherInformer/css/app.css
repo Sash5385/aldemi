@@ -37,13 +37,18 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .error { color: #FF6B6B; text-align: center; }
 
 /* Верхняя карточка: две равные половины и ряд одинаковых плиток */
-.hero { border-radius: var(--r); padding: 16px 12px 12px; display: grid; grid-template-columns: 1fr 1fr; align-items: center; justify-items: center; text-align: center; row-gap: 14px; }
-.hero .icon { font-size: 96px; }
+.hero { background: linear-gradient(135deg, var(--surface), color-mix(in srgb, var(--c) 18%, var(--surface)), var(--surface)); border-radius: var(--r); padding: 16px 12px 12px; display: grid; grid-template-columns: 1fr 1fr; align-items: center; justify-items: center; text-align: center; row-gap: 14px; }
+/* Объёмные иконки погоды */
+.wi { display: block; width: 28px; height: 28px; margin: 0 auto; filter: drop-shadow(0 2px 3px rgba(0,0,0,.28)); user-select: none; }
+.wi.big { width: 64px; height: 64px; margin: 0; }
+.wi.icon { width: 112px; height: 112px; filter: drop-shadow(0 8px 14px rgba(0,0,0,.35)); }
+.hour .wi { width: 36px; height: 36px; margin: 4px auto; }
+.strip .wi { width: 38px; height: 38px; margin: 0; flex: none; }
 .temp { font-size: 54px; font-weight: 300; line-height: 1; margin: 0 0 4px .25em; }
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; grid-column: 1 / -1; }
 .tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 16px; }
-.tile { display: grid; justify-items: center; gap: 2px; padding: 8px 2px; border-radius: 16px; text-align: center; white-space: nowrap; }
-.tile span { font-size: 16px; line-height: 20px; }
+.tile { display: grid; justify-items: center; gap: 2px; padding: 8px 2px; border-radius: 16px; text-align: center; white-space: nowrap; color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
+.tile .ms { font-size: 20px; line-height: 22px; }
 .tile b { font-size: 14px; line-height: 18px; font-weight: 600; }
 .tile small { font-size: 10px; line-height: 14px; color: var(--sub); }
 
@@ -66,27 +71,32 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   .hours { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--sub) 45%, transparent) transparent; padding-bottom: 8px; scroll-snap-type: none; }
   .hours::-webkit-scrollbar { display: block; }
 }
-.hour { border-radius: 16px; padding: 8px 2px; text-align: center; }
-.hour .ms { font-size: 28px; margin: 6px 0; }
+.hour { background: color-mix(in srgb, var(--c) 8%, transparent); border-radius: 16px; padding: 8px 2px; text-align: center; }
 .hour .t { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
-.hour .hx { display: grid; grid-template-columns: 14px 33px; justify-content: center; column-gap: 3px; text-align: left; font-size: 11px; line-height: 18px; white-space: nowrap; }
-.hour .hx i { font-style: normal; text-align: center; }
+.hour .hx { color: var(--c); display: grid; grid-template-columns: 14px 33px; justify-content: center; column-gap: 3px; text-align: left; font-size: 11px; line-height: 18px; white-space: nowrap; }
+.hour .hx i { font-size: 14px; line-height: 18px; }
+.ms { font-style: normal; }
+.hour { grid-row: 1; }
+.curve { grid-row: 2; height: 44px; overflow: hidden; }
+.curve svg { display: block; width: calc(100% + 8px); margin-left: -4px; height: 44px; }
+.curve .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.curve .area { fill: var(--accent); opacity: .12; }
 .small { font-size: 10px; }
 .rain { color: #64B5F6; font-size: 10px; }
 
-.day { display: grid; grid-template-columns: 72px 24px minmax(0, 1fr) 76px; align-items: center; column-gap: 8px; width: 100%; min-height: 50px; text-align: left; }
+.day { display: grid; grid-template-columns: 72px 28px minmax(0, 1fr) 76px; align-items: center; column-gap: 8px; width: 100%; min-height: 50px; text-align: left; }
 .day:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .day + .day { border-top: 1px solid color-mix(in srgb, var(--sub) 12%, transparent); }
 .day .dn { font-weight: 500; line-height: 18px; }
 .day .dd { display: block; font-size: 11px; line-height: 15px; font-weight: 400; color: var(--sub); }
-.day .ms { font-size: 24px; }
+.day .rain i { font-size: 13px; vertical-align: -2px; margin-right: 3px; }
 .day .ds { display: block; font-size: 12px; line-height: 16px; }
 .day .rain { display: block; font-size: 11px; line-height: 15px; }
 .day .range { display: grid; grid-template-columns: 1fr 1fr; column-gap: 4px; text-align: right; font-variant-numeric: tabular-nums; }
 .day .range b { font-weight: 600; }
 
 .strip { padding: 12px; border-radius: 22px; width: 100%; text-align: left; }
-.strip .ms { font-size: 32px; }
+.strip .ms { font-size: 28px; }
 /* Лента тем доходит до краёв экрана, а первая тема стоит вровень с карточками */
 .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 10px calc(-1 * var(--pad)); padding: 0 var(--pad); }
 .chips::-webkit-scrollbar { display: none; }
@@ -120,6 +130,28 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .dots i { display: block; width: 14px; height: 14px; border-radius: 50%; }
 .dots i:first-child { width: 20px; height: 20px; }
 
+
+/* ---------- тема «Люкс»: оникс и золото ---------- */
+[data-theme=LUX] { --gold: linear-gradient(160deg, #FFF1C9 0%, #DDBB70 45%, #A97C2E 100%); --line: rgba(221,187,112,.22); }
+[data-theme=LUX] body { background: radial-gradient(90% 420px at 50% 0, #241D12, transparent) no-repeat, var(--bg); }
+[data-theme=LUX] :is(.neu, .hero) { background: linear-gradient(165deg, #1E1B22, #131116); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgba(255,241,201,.10), 0 10px 26px rgba(0,0,0,.45); }
+[data-theme=LUX] .hero { background: radial-gradient(60% 75% at 26% 30%, rgba(221,187,112,.17), transparent), linear-gradient(165deg, #221E25, #131116); }
+[data-theme=LUX] .temp { font-family: "Playfair Display", Georgia, serif; font-weight: 400; font-size: 60px; line-height: 68px; font-variant-numeric: lining-nums; background: var(--gold); -webkit-background-clip: text; background-clip: text; color: transparent; }
+[data-theme=LUX] :is(.city, .sheet [data-h]) { font-family: "Playfair Display", Georgia, serif; font-weight: 500; letter-spacing: .4px; font-variant-numeric: lining-nums; }
+[data-theme=LUX] .city:not(.long) { font-size: 17px; }
+[data-theme=LUX] .title { color: var(--accent); letter-spacing: 2.5px; }
+[data-theme=LUX] .title::before { background: var(--gold); }
+[data-theme=LUX] :is(.tile, .hour) { background: linear-gradient(180deg, rgba(255,241,201,.055), rgba(255,241,201,.015)); box-shadow: inset 0 0 0 1px rgba(221,187,112,.13); }
+[data-theme=LUX] .tile { color: var(--text); }
+[data-theme=LUX] :is(.tile .ms, .hx i, .day .rain i) { color: var(--accent); }
+[data-theme=LUX] .hour .hx { color: #D9D1C1; }
+[data-theme=LUX] .day .rain { color: #D9D1C1; }
+[data-theme=LUX] .day .range b { color: #F0D596; }
+[data-theme=LUX] .day + .day { border-top-color: rgba(221,187,112,.12); }
+[data-theme=LUX] :is(.tab.on, .chip.strong.on) { background: var(--gold); color: #1A1408; }
+[data-theme=LUX] .chip:not(.strong) { box-shadow: inset 0 0 0 1px rgba(221,187,112,.16); }
+[data-theme=LUX] .chip.on:not(.strong) { box-shadow: inset 0 0 0 1px var(--accent); }
+[data-theme=LUX] .news h3 { font-family: "Playfair Display", Georgia, serif; font-size: 17px; line-height: 23px; font-variant-numeric: lining-nums; }
 
 /* Анимации иконки погоды — только у крупной иконки */
 .a-spin { animation: spin 8s linear infinite; }

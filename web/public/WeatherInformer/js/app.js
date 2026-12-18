@@ -66,10 +66,16 @@ function dayLabel(ymd, today) {
 }
 
 /* ---------- состояние ---------- */
+// «Люкс» — оформление по умолчанию. Тем, у кого стояла прежняя тема по умолчанию, включаем его один раз.
+function startTheme() {
+  const saved = store.get('theme', null), seen = store.get('lux', false);
+  store.set('lux', true);
+  return saved && (seen || saved !== 'DARK') ? saved : 'LUX';
+}
 const DEFAULT_LOC = { name: 'Київ', lat: 50.4501, lon: 30.5234, gps: false };
 const state = {
   tab: location.hash === '#news' ? 'news' : 'weather',
-  theme: store.get('theme', 'DARK'),
+  theme: startTheme(),
   loc: store.get('loc', DEFAULT_LOC),
   weather: store.get('weather', null),
   wLoading: false,
@@ -90,6 +96,7 @@ function applyTheme(id) {
   s.setProperty('--accent', t.accent);
   s.setProperty('--text', t.onBackground);
   s.setProperty('--sub', t.onSurface);
+  document.documentElement.dataset.theme = t.id;
   document.documentElement.style.colorScheme = t.dark ? 'dark' : 'light';
   $('meta[name=theme-color]').setAttribute('content', t.background);
   state.theme = t.id;
@@ -216,24 +223,33 @@ function upcomingHours(w, n = 24) {
   const from = localNowKey(w.offset);
   return w.hourly.filter((h) => h.t >= from).slice(0, n);
 }
-const tile = (emoji, value, label, color) => `<div class="tile" style="color:${tone(color)};background:${color}1f"><span>${emoji}</span><b>${esc(value)}</b><small>${esc(label)}</small></div>`;
+const wIcon = (i, cls = '') => `<img class="wi ${cls}" src="icons/w/${i.icon}.svg" alt="${esc(i.desc)}" title="${esc(i.desc)}" draggable="false">`;
+const tile = (icon, value, label, color) => `<div class="tile" style="--c:${tone(color)}"><span class="ms">${icon}</span><b>${esc(value)}</b><small>${esc(label)}</small></div>`;
 // Колір за шкалою ВООЗ: низький, помірний, високий, дуже високий, екстремальний.
 const uvColor = (uv) => { const v = round(uv); return v < 3 ? '#81C784' : v < 6 ? '#FFD060' : v < 8 ? '#FFB74D' : v < 11 ? '#FF8866' : '#CE93D8'; };
-const hourRow = (v, text, title, color) => (v == null ? '' : `<div class="hx" title="${title}" style="color:${tone(color)}">${text}</div>`);
+const hourRow = (v, text, title, color) => (v == null ? '' : `<div class="hx" title="${title}" style="--c:${tone(color)}">${text}</div>`);
 function hourChip(h) {
   const i = wInfo(h.code, h.day);
-  return `<div class="hour" style="background:${i.color}14">
+  return `<div class="hour" style="--c:${i.color}">
     <div class="small muted">${hhmm(h.t)}</div>
-    <span class="ms" style="color:${tone(i.color)}" title="${esc(i.desc)}">${i.icon}</span>
+    ${wIcon(i)}
     <div class="t">${round(h.temp)}°</div>
-    ${hourRow(h.wind, `<i>💨</i>${round(h.wind)} м/с`, 'Вітер', '#80CBC4')}
-    ${hourRow(h.hum, `<i>💧</i>${round(h.hum)}%`, 'Вологість', '#64B5F6')}
-    ${hourRow(h.uv, `<i>☀️</i>UV ${round(h.uv)}`, 'УФ-індекс', uvColor(h.uv))}
-    ${hourRow(h.pop, `<i>☔</i>${round(h.pop)}%`, 'Ймовірність опадів', '#64B5F6')}
+    ${hourRow(h.wind, `<i class="ms">air</i>${round(h.wind)} м/с`, 'Вітер', '#80CBC4')}
+    ${hourRow(h.hum, `<i class="ms">water_drop</i>${round(h.hum)}%`, 'Вологість', '#64B5F6')}
+    ${hourRow(h.uv, `<i class="ms">light_mode</i>UV ${round(h.uv)}`, 'УФ-індекс', uvColor(h.uv))}
+    ${hourRow(h.pop, `<i class="ms">rainy</i>${round(h.pop)}%`, 'Ймовірність опадів', '#64B5F6')}
   </div>`;
 }
 
-const hoursStrip = (hours) => `<div class="hwrap"><div class="hours">${hours.map(hourChip).join('')}</div></div>`;
+/** Линия температуры под часами: точка i стоит по центру карточки i. */
+function tempCurve(hours) {
+  const n = hours.length, ts = hours.map((h) => h.temp), lo = Math.min(...ts), hi = Math.max(...ts), span = Math.max(hi - lo, 4);
+  const pt = ts.map((t, i) => [i * 100 + 50, 22 - ((t - (lo + hi) / 2) / span) * 28]);
+  const line = pt.map(([x, y], i) => (i ? `C${x - 50} ${pt[i - 1][1].toFixed(1)} ${x - 50} ${y.toFixed(1)} ${x} ${y.toFixed(1)}` : `M0 ${y.toFixed(1)}H${x}`)).join('') + `H${n * 100}`;
+  return `<div class="curve" style="grid-column:1/span ${n}" aria-hidden="true"><svg viewBox="0 0 ${n * 100} 44" preserveAspectRatio="none">
+    <path class="area" d="${line}V44H0Z"/><path class="line" d="${line}"/></svg></div>`;
+}
+const hoursStrip = (hours) => `<div class="hwrap"><div class="hours">${hours.map(hourChip).join('')}${hours.length > 1 ? tempCurve(hours) : ''}</div></div>`;
 
 function weatherView() {
   const { loc, weather: w, search: s } = state;
@@ -264,18 +280,18 @@ function weatherView() {
   const hours = upcomingHours(w);
   return top + `
   <div class="stack">
-    <section class="hero" style="background:linear-gradient(135deg,var(--surface),${ci.color}2e,var(--surface))">
-      <span class="ms icon ${ci.anim}" style="color:${tone(ci.color)}" title="${esc(ci.desc)}">${ci.icon}</span>
+    <section class="hero" style="--c:${ci.color}">
+      ${wIcon(ci, 'icon ' + ci.anim)}
       <div>
         <div class="temp">${round(c.temp)}°</div>
         <div style="color:${tone(ci.color)};font-weight:600;font-size:14px">${esc(ci.desc)}</div>
         <div class="muted" style="font-size:12px">Відчувається ${round(c.feels)}°</div>
       </div>
       <div class="tiles">
-        ${tile('💧', c.humidity + '%', 'Вологість', '#64B5F6')}
-        ${tile('💨', round(c.wind) + ' м/с', 'Вітер ' + windDir(c.windDir), '#80CBC4')}
-        ${tile('🌡', round(c.pressure), 'Тиск, гПа', '#FFB74D')}
-        ${tile('☀️', hours[0]?.uv != null ? round(hours[0].uv) : '—', 'UV-індекс', uvColor(hours[0]?.uv ?? 0))}
+        ${tile('water_drop', c.humidity + '%', 'Вологість', '#64B5F6')}
+        ${tile('air', round(c.wind) + ' м/с', 'Вітер ' + windDir(c.windDir), '#80CBC4')}
+        ${tile('speed', round(c.pressure), 'Тиск, гПа', '#FFB74D')}
+        ${tile('light_mode', hours[0]?.uv != null ? round(hours[0].uv) : '—', 'UV-індекс', uvColor(hours[0]?.uv ?? 0))}
       </div>
     </section>
     ${hours.length ? `<section class="neu card"><div class="title">ПО ГОДИНАХ<span>${hours.length} год →</span></div>${hoursStrip(hours)}</section>` : ''}
@@ -284,9 +300,9 @@ function weatherView() {
         const di = wInfo(d.code);
         return `<button class="day" data-act="day" data-i="${i}">
           <span class="dn">${dayLabel(d.d, today)}<span class="dd">${fDate.format(dateUtc(d.d))}</span></span>
-          <span class="ms" style="color:${tone(di.color)}">${di.icon}</span>
+          ${wIcon(di)}
           <span class="grow"><span class="ds muted">${esc(di.desc)}</span>
-            ${d.sum > 0 ? `<span class="rain">☔ ${d.sum.toFixed(1)} мм</span>` : ''}</span>
+            ${d.sum > 0 ? `<span class="rain"><i class="ms">rainy</i>${d.sum.toFixed(1)} мм</span>` : ''}</span>
           <span class="range"><span class="muted">${round(d.min)}°</span><b>${round(d.max)}°</b></span>
         </button>`;
       }).join('')}
@@ -369,7 +385,7 @@ function newsView() {
   let strip = '<span class="grow muted">Погода завантажується…</span>';
   if (w) {
     const c = w.current, i = wInfo(c.code, c.day), d = w.daily[0];
-    strip = `<span class="ms" style="color:${tone(i.color)}">${i.icon}</span>
+    strip = `${wIcon(i)}
       <span style="font-size:24px;font-weight:300">${round(c.temp)}°</span>
       <span class="grow"><span class="ellipsis" style="display:block;font-weight:500">${esc(state.loc.name)}</span>
         <span class="ellipsis small" style="display:block;color:${tone(i.color)}">${esc(i.desc)}${d ? ` · ${round(d.min)}…${round(d.max)}°` : ''}</span></span>`;
@@ -412,15 +428,15 @@ function dayModal(i) {
   const di = wInfo(d.code);
   const hours = w.hourly.filter((h) => h.t.startsWith(d.d));
   openModal(`<div class="sheet neu" role="dialog" aria-label="Прогноз на день">
-    <div class="row"><div class="grow"><div style="font-size:17px;font-weight:600">${cap(fFull.format(dateUtc(d.d)))}</div>
-      <div style="color:${tone(di.color)}">${esc(di.desc)}</div></div><span class="ms" style="font-size:56px;color:${tone(di.color)}">${di.icon}</span></div>
+    <div class="row"><div class="grow"><div data-h style="font-size:18px;font-weight:600">${cap(fFull.format(dateUtc(d.d)))}</div>
+      <div style="color:${tone(di.color)}">${esc(di.desc)}</div></div>${wIcon(di, 'big')}</div>
     <div class="tiles three">
-      ${tile('🔺', round(d.max) + '°', 'Максимум', '#FFB74D')}
-      ${tile('🔻', round(d.min) + '°', 'Мінімум', '#64B5F6')}
-      ${tile('☔', (d.sum || 0).toFixed(1) + ' мм', 'Опади', '#64B5F6')}
-      ${tile('☀️', d.uv != null ? round(d.uv) : '—', 'UV-індекс', uvColor(d.uv ?? 0))}
-      ${tile('🌅', hhmm(d.sunrise) || '—', 'Схід', '#FFD060')}
-      ${tile('🌇', hhmm(d.sunset) || '—', 'Захід', '#FF8866')}
+      ${tile('arrow_upward', round(d.max) + '°', 'Максимум', '#FFB74D')}
+      ${tile('arrow_downward', round(d.min) + '°', 'Мінімум', '#64B5F6')}
+      ${tile('rainy', (d.sum || 0).toFixed(1) + ' мм', 'Опади', '#64B5F6')}
+      ${tile('light_mode', d.uv != null ? round(d.uv) : '—', 'UV-індекс', uvColor(d.uv ?? 0))}
+      ${tile('wb_twilight', hhmm(d.sunrise) || '—', 'Схід', '#FFD060')}
+      ${tile('bedtime', hhmm(d.sunset) || '—', 'Захід', '#FF8866')}
     </div>
     ${hours.length ? `<div class="title" style="margin-top:18px">ПО ГОДИНАХ<span>${hours.length} год →</span></div>${hoursStrip(hours)}` : ''}
   </div>`);

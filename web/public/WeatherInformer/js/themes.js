@@ -1,6 +1,20 @@
 // Сгенерировано из AppTheme.kt (Android)
 export const THEMES = [
  {
+  "id": "LUX",
+  "name": "Люкс",
+  "background": "#0C0B0E",
+  "surface": "#17151B",
+  "surfaceLight": "#1E1B23",
+  "surfaceDark": "#060507",
+  "accent": "#DDBB70",
+  "onBackground": "#F6F0E3",
+  "onSurface": "#AFA798",
+  "shadowLight": "rgba(221,187,112,0.10)",
+  "shadowDark": "rgba(0,0,0,0.60)",
+  "dark": true
+ },
+ {
   "id": "DARK",
   "name": "Темна",
   "background": "#1E2A38",
