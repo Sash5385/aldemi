@@ -216,7 +216,7 @@ function upcomingHours(w, n = 24) {
   const from = localNowKey(w.offset);
   return w.hourly.filter((h) => h.t >= from).slice(0, n);
 }
-const badge = (emoji, text, color) => `<span class="badge" style="color:${tone(color)};background:${color}26">${emoji} ${esc(text)}</span>`;
+const tile = (emoji, value, label, color) => `<div class="tile" style="color:${tone(color)};background:${color}1f"><span>${emoji}</span><b>${esc(value)}</b><small>${esc(label)}</small></div>`;
 // Колір за шкалою ВООЗ: низький, помірний, високий, дуже високий, екстремальний.
 const uvColor = (uv) => { const v = round(uv); return v < 3 ? '#81C784' : v < 6 ? '#FFD060' : v < 8 ? '#FFB74D' : v < 11 ? '#FF8866' : '#CE93D8'; };
 const hourRow = (v, text, title, color) => (v == null ? '' : `<div class="hx" title="${title}" style="color:${tone(color)}">${text}</div>`);
@@ -226,31 +226,33 @@ function hourChip(h) {
     <div class="small muted">${hhmm(h.t)}</div>
     <span class="ms" style="color:${tone(i.color)}" title="${esc(i.desc)}">${i.icon}</span>
     <div class="t">${round(h.temp)}°</div>
-    ${hourRow(h.wind, `💨 ${round(h.wind)} м/с`, 'Вітер', '#80CBC4')}
-    ${hourRow(h.hum, `💧 ${round(h.hum)}%`, 'Вологість', '#64B5F6')}
-    ${hourRow(h.uv, `☀️ UV ${round(h.uv)}`, 'УФ-індекс', uvColor(h.uv))}
-    ${h.pop > 0 ? `<div class="rain" title="Ймовірність опадів">☔ ${h.pop}%</div>` : ''}
+    ${hourRow(h.wind, `<i>💨</i>${round(h.wind)} м/с`, 'Вітер', '#80CBC4')}
+    ${hourRow(h.hum, `<i>💧</i>${round(h.hum)}%`, 'Вологість', '#64B5F6')}
+    ${hourRow(h.uv, `<i>☀️</i>UV ${round(h.uv)}`, 'УФ-індекс', uvColor(h.uv))}
+    ${hourRow(h.pop, `<i>☔</i>${round(h.pop)}%`, 'Ймовірність опадів', '#64B5F6')}
   </div>`;
 }
 
+const hoursStrip = (hours) => `<div class="hwrap"><div class="hours">${hours.map(hourChip).join('')}</div></div>`;
+
 function weatherView() {
   const { loc, weather: w, search: s } = state;
+  const btn = (act, icon, label, cls = '', color = 'var(--accent)') =>
+    `<button class="circle neu" data-act="${act}" aria-label="${label}" style="color:${color}"><span class="ms ${cls}">${icon}</span></button>`;
   const top = `
     <div class="row top">
-      <button class="circle neu" data-act="search" aria-label="Пошук міста"><span class="ms">${s.open ? 'close' : 'search'}</span></button>
+      ${btn('search', s.open ? 'close' : 'search', s.open ? 'Закрити пошук' : 'Пошук міста')}
+      ${s.open ? '' : btn('gps', 'my_location', 'Геолокація', '', loc.gps ? 'var(--accent)' : 'var(--sub)')}
       <div class="pill neu grow">
         ${s.open
           ? `<input id="q" type="search" autocomplete="off" placeholder="Введіть місто…" value="${esc(s.q)}" aria-label="Місто">`
-          : `<span class="ms" style="color:var(--accent);font-size:16px">location_on</span><span class="ellipsis" style="font-weight:500">${esc(loc.name)}</span>`}
+          : `<span class="city ${loc.name.length > 12 ? 'long' : ''}" title="${esc(loc.name)}">${esc(loc.name)}</span>`}
       </div>
-      <button class="circle neu" data-act="settings" aria-label="Налаштування"><span class="ms">settings</span></button>
+      ${s.open ? '' : btn('refresh', 'refresh', 'Оновити', state.wLoading ? 'a-spin' : '')}
+      ${s.open ? '' : btn('settings', 'settings', 'Налаштування')}
     </div>
     <div id="results"></div>
-    <div class="row top">
-      <button class="circle sm neu" data-act="gps" aria-label="Геолокація" style="color:${loc.gps ? 'var(--accent)' : 'var(--sub)'}"><span class="ms" style="font-size:18px">my_location</span></button>
-      <div class="grow notice">${w && state.wMsg ? esc(state.wMsg) : ''}</div>
-      <button class="circle sm neu" data-act="refresh" aria-label="Оновити"><span class="ms ${state.wLoading ? 'a-spin' : ''}" style="font-size:18px">refresh</span></button>
-    </div>`;
+    ${w && state.wMsg ? `<div class="notice bar">${esc(state.wMsg)}</div>` : ''}`;
 
   if (!w) {
     return top + (state.wMsg && !state.wLoading
@@ -264,29 +266,28 @@ function weatherView() {
   <div class="stack">
     <section class="hero" style="background:linear-gradient(135deg,var(--surface),${ci.color}2e,var(--surface))">
       <span class="ms icon ${ci.anim}" style="color:${tone(ci.color)}" title="${esc(ci.desc)}">${ci.icon}</span>
-      <div class="grow">
+      <div>
         <div class="temp">${round(c.temp)}°</div>
-        <div style="color:${tone(ci.color)};font-weight:500;font-size:13px">${esc(ci.desc)}</div>
-        <div class="muted" style="font-size:12px">Відчувається як ${round(c.feels)}°</div>
+        <div style="color:${tone(ci.color)};font-weight:600;font-size:14px">${esc(ci.desc)}</div>
+        <div class="muted" style="font-size:12px">Відчувається ${round(c.feels)}°</div>
       </div>
-      <div class="badges">
-        ${badge('💧', c.humidity + '%', '#64B5F6')}
-        ${badge('💨', round(c.wind) + ' м/с', '#80CBC4')}
-        ${badge('🌡', round(c.pressure) + ' гПа', '#FFB74D')}
-        ${badge('🧭', windDir(c.windDir), '#CE93D8')}
-        ${hours[0]?.uv != null ? badge('☀️', 'UV ' + round(hours[0].uv), uvColor(hours[0].uv)) : ''}
+      <div class="tiles">
+        ${tile('💧', c.humidity + '%', 'Вологість', '#64B5F6')}
+        ${tile('💨', round(c.wind) + ' м/с', 'Вітер ' + windDir(c.windDir), '#80CBC4')}
+        ${tile('🌡', round(c.pressure), 'Тиск, гПа', '#FFB74D')}
+        ${tile('☀️', hours[0]?.uv != null ? round(hours[0].uv) : '—', 'UV-індекс', uvColor(hours[0]?.uv ?? 0))}
       </div>
     </section>
-    ${hours.length ? `<section class="neu card"><div class="title">ПО ГОДИНАХ</div><div class="hours">${hours.map(hourChip).join('')}</div></section>` : ''}
+    ${hours.length ? `<section class="neu card"><div class="title">ПО ГОДИНАХ<span>${hours.length} год →</span></div>${hoursStrip(hours)}</section>` : ''}
     <section class="neu card"><div class="title" style="--bar:#FFB74D">${w.daily.length} ДНІВ</div>
       ${w.daily.map((d, i) => {
         const di = wInfo(d.code);
         return `<button class="day" data-act="day" data-i="${i}">
           <span class="dn">${dayLabel(d.d, today)}<span class="dd">${fDate.format(dateUtc(d.d))}</span></span>
           <span class="ms" style="color:${tone(di.color)}">${di.icon}</span>
-          <span class="grow"><span class="small muted ellipsis" style="display:block">${esc(di.desc)}</span>
+          <span class="grow"><span class="ds muted">${esc(di.desc)}</span>
             ${d.sum > 0 ? `<span class="rain">☔ ${d.sum.toFixed(1)} мм</span>` : ''}</span>
-          <span class="range"><span class="muted">${round(d.min)}°</span> <span class="muted" style="opacity:.4">—</span> <b>${round(d.max)}°</b></span>
+          <span class="range"><span class="muted">${round(d.min)}°</span><b>${round(d.max)}°</b></span>
         </button>`;
       }).join('')}
     </section>
@@ -380,8 +381,7 @@ function newsView() {
   if (!n.items.length && n.loading) body = '<div class="center"><div class="spinner"></div></div>';
   else if (!n.items.length) body = `<div class="center"><div><div class="${n.notice ? 'error' : 'muted'}">${esc(n.notice || 'Новин поки немає')}</div><button class="link" data-act="news-refresh">Спробувати ще</button></div></div>`;
   else body = `<div class="stack">
-      <div class="row"><span class="grow notice">${esc(n.notice || '')}</span>
-        <button class="circle sm neu" data-act="news-refresh" aria-label="Оновити"><span class="ms ${n.loading ? 'a-spin' : ''}" style="font-size:18px">refresh</span></button></div>
+      ${n.notice ? `<div class="notice bar">${esc(n.notice)}</div>` : ''}
       ${n.items.map((x) => {
         const meta = [x.source, relTime(x.publishedAt)].filter(Boolean).join(' · ');
         const img = x.imageUrl && x.imageUrl.startsWith('https://')
@@ -392,9 +392,10 @@ function newsView() {
     </div>`;
 
   return `<button class="strip neu row" data-act="tab" data-tab="weather">${strip}<span class="ms" style="color:var(--accent)">chevron_right</span></button>
-    <div class="chips" style="margin-top:12px">${chips(GROUPS, true, n.group, 'group')}</div>
+    <div class="row" style="margin-top:10px"><div class="seg neu grow">${chips(GROUPS, true, n.group, 'group')}</div>
+      <button class="circle neu" data-act="news-refresh" aria-label="Оновити"><span class="ms ${n.loading ? 'a-spin' : ''}">refresh</span></button></div>
     <div class="chips">${chips(FEEDS[n.group], false, n.feed, 'feed')}</div>
-    <div style="margin-top:6px">${body}</div>`;
+    ${body}`;
 }
 
 /* ---------- модальные окна ---------- */
@@ -413,9 +414,15 @@ function dayModal(i) {
   openModal(`<div class="sheet neu" role="dialog" aria-label="Прогноз на день">
     <div class="row"><div class="grow"><div style="font-size:17px;font-weight:600">${cap(fFull.format(dateUtc(d.d)))}</div>
       <div style="color:${tone(di.color)}">${esc(di.desc)}</div></div><span class="ms" style="font-size:56px;color:${tone(di.color)}">${di.icon}</span></div>
-    <div class="row" style="margin-top:16px;flex-wrap:wrap;gap:8px">${badge('🔺', round(d.max) + '°', '#FFB74D')}${badge('🔻', round(d.min) + '°', '#64B5F6')}
-      ${d.sum > 0 ? badge('☔', d.sum.toFixed(1) + ' мм', '#64B5F6') : ''}${d.uv != null ? badge('☀️', 'UV ' + round(d.uv), uvColor(d.uv)) : ''}${d.sunrise ? badge('🌅', hhmm(d.sunrise), '#FFD060') : ''}${d.sunset ? badge('🌇', hhmm(d.sunset), '#FF8866') : ''}</div>
-    ${hours.length ? `<div class="title" style="margin-top:18px">ПО ГОДИНАХ</div><div class="hours">${hours.map(hourChip).join('')}</div>` : ''}
+    <div class="tiles three">
+      ${tile('🔺', round(d.max) + '°', 'Максимум', '#FFB74D')}
+      ${tile('🔻', round(d.min) + '°', 'Мінімум', '#64B5F6')}
+      ${tile('☔', (d.sum || 0).toFixed(1) + ' мм', 'Опади', '#64B5F6')}
+      ${tile('☀️', d.uv != null ? round(d.uv) : '—', 'UV-індекс', uvColor(d.uv ?? 0))}
+      ${tile('🌅', hhmm(d.sunrise) || '—', 'Схід', '#FFD060')}
+      ${tile('🌇', hhmm(d.sunset) || '—', 'Захід', '#FF8866')}
+    </div>
+    ${hours.length ? `<div class="title" style="margin-top:18px">ПО ГОДИНАХ<span>${hours.length} год →</span></div>${hoursStrip(hours)}` : ''}
   </div>`);
 }
 
@@ -535,6 +542,14 @@ document.addEventListener('pointermove', (e) => {
   if (Math.abs(dx) > 5) dragged = true;
   if (dragged) drag.el.scrollLeft = drag.left - dx;
 });
+// Мышью останавливаемся ровно на границе часа (на тач-экранах это делает scroll-snap).
+document.addEventListener('scrollend', (e) => {
+  const el = e.target;
+  if (drag || !el.matches?.('.hours') || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  const step = el.children[1] ? el.children[1].offsetLeft - el.children[0].offsetLeft : 0;
+  const to = step ? Math.min(Math.round(el.scrollLeft / step) * step, el.scrollWidth - el.clientWidth) : 0;
+  if (Math.abs(to - el.scrollLeft) > 1.5) el.scrollTo({ left: to, behavior: 'smooth' });
+}, true);
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { drag = null; });
 // После перетаскивания не нажимаем кнопку под курсором.
 document.addEventListener('click', (e) => { if (dragged) { dragged = false; e.preventDefault(); e.stopPropagation(); } }, true);
