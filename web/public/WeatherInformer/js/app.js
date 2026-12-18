@@ -263,7 +263,7 @@ function weatherView() {
   return top + `
   <div class="stack">
     <section class="hero" style="background:linear-gradient(135deg,var(--surface),${ci.color}2e,var(--surface))">
-      <span class="ms icon ${ci.anim}" data-act="love" style="color:${tone(ci.color)}" title="${esc(ci.desc)}">${ci.icon}</span>
+      <span class="ms icon ${ci.anim}" style="color:${tone(ci.color)}" title="${esc(ci.desc)}">${ci.icon}</span>
       <div class="grow">
         <div class="temp">${round(c.temp)}°</div>
         <div style="color:${tone(ci.color)};font-weight:500;font-size:13px">${esc(ci.desc)}</div>
@@ -429,13 +429,6 @@ function settingsModal() {
   </div>`);
 }
 
-function loveModal() {
-  openModal(`<div class="love" data-act="close"><div>
-    <span class="ms heart">favorite</span>
-    <div style="color:#5566AA;font-size:15px;font-weight:300;margin-top:14px">Люблю тебе,</div>
-    <div style="color:#7755CC;font-size:19px;font-weight:700">Танюшенька моя</div></div></div>`);
-}
-
 /* ---------- отрисовка и события ---------- */
 function render() {
   const view = $('#view');
@@ -488,7 +481,6 @@ document.addEventListener('click', (e) => {
     case 'settings': settingsModal(); break;
     case 'theme': applyTheme(el.dataset.id); settingsModal(); render(); break;
     case 'day': dayModal(Number(el.dataset.i)); break;
-    case 'love': loveModal(); break;
     case 'close': closeModal(); break;
     case 'tab': setTab(el.dataset.tab); break;
     case 'group': {

@@ -34,7 +34,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .error { color: #FF6B6B; text-align: center; }
 
 .hero { border-radius: 28px; padding: 16px; display: flex; align-items: center; gap: 14px; }
-.hero .icon { font-size: 84px; width: 90px; text-align: center; cursor: pointer; }
+.hero .icon { font-size: 84px; width: 90px; text-align: center; }
 .temp { font-size: 54px; font-weight: 300; line-height: 1; }
 .badges { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
 .badge { display: inline-flex; gap: 4px; align-items: center; padding: 3px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
@@ -100,8 +100,6 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .dots i { display: block; width: 14px; height: 14px; border-radius: 50%; }
 .dots i:first-child { width: 20px; height: 20px; }
 
-.love { width: 280px; height: 220px; border-radius: 44px; display: grid; place-items: center; text-align: center; background: radial-gradient(#E8EEFF, #FFF0F5, #F0E8FF); animation: bob 4s ease-in-out infinite; cursor: pointer; }
-.love .heart { color: #FF6B8A; font-size: 44px; animation: beat 1.4s ease-in-out infinite; }
 
 /* Анимации иконки погоды — только у крупной иконки */
 .a-spin { animation: spin 8s linear infinite; }
@@ -112,6 +110,5 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 @keyframes float { 50% { transform: translateY(-4px); } }
 @keyframes beat { 50% { transform: scale(1.08); } }
 @keyframes flash { 50% { opacity: .25; } }
-@keyframes bob { 50% { transform: translateY(-8px); } }
 @keyframes fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
