@@ -111,11 +111,12 @@ function mapForecast(r, name, lat, lon) {
     },
     hourly: H.time.map((t, i) => ({
       t, temp: H.temperature_2m[i], code: H.weather_code[i] ?? 0,
-      pop: H.precipitation_probability?.[i] ?? 0, day: (H.is_day?.[i] ?? 1) === 1,
+      pop: H.precipitation_probability?.[i] ?? 0, wind: H.wind_speed_10m?.[i], hum: H.relative_humidity_2m?.[i], uv: H.uv_index?.[i],
+      day: (H.is_day?.[i] ?? 1) === 1,
     })).filter((h) => h.temp != null),
     daily: D.time.map((d, i) => ({
       d, max: D.temperature_2m_max[i], min: D.temperature_2m_min[i], code: D.weather_code[i] ?? 0,
-      sum: D.precipitation_sum?.[i] ?? 0, sunrise: D.sunrise?.[i] ?? null, sunset: D.sunset?.[i] ?? null,
+      sum: D.precipitation_sum?.[i] ?? 0, uv: D.uv_index_max?.[i], sunrise: D.sunrise?.[i] ?? null, sunset: D.sunset?.[i] ?? null,
     })).filter((x) => x.max != null && x.min != null),
   };
 }
@@ -123,8 +124,8 @@ async function fetchForecast(lat, lon, name) {
   const q = new URLSearchParams({
     latitude: lat, longitude: lon,
     current: 'temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure,weather_code,is_day',
-    hourly: 'temperature_2m,weather_code,precipitation_probability,is_day',
-    daily: 'temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,sunrise,sunset',
+    hourly: 'temperature_2m,weather_code,precipitation_probability,is_day,wind_speed_10m,relative_humidity_2m,uv_index',
+    daily: 'temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,sunrise,sunset,uv_index_max',
     timezone: 'auto', forecast_days: 16, wind_speed_unit: 'ms',
   });
   return mapForecast(await getJson(`${FORECAST}?${q}`), name, lat, lon);
@@ -216,13 +217,19 @@ function upcomingHours(w, n = 24) {
   return w.hourly.filter((h) => h.t >= from).slice(0, n);
 }
 const badge = (emoji, text, color) => `<span class="badge" style="color:${tone(color)};background:${color}26">${emoji} ${esc(text)}</span>`;
+// Колір за шкалою ВООЗ: низький, помірний, високий, дуже високий, екстремальний.
+const uvColor = (uv) => { const v = round(uv); return v < 3 ? '#81C784' : v < 6 ? '#FFD060' : v < 8 ? '#FFB74D' : v < 11 ? '#FF8866' : '#CE93D8'; };
+const hourRow = (v, text, title, color) => (v == null ? '' : `<div class="hx" title="${title}" style="color:${tone(color)}">${text}</div>`);
 function hourChip(h) {
   const i = wInfo(h.code, h.day);
   return `<div class="hour" style="background:${i.color}14">
     <div class="small muted">${hhmm(h.t)}</div>
     <span class="ms" style="color:${tone(i.color)}" title="${esc(i.desc)}">${i.icon}</span>
     <div class="t">${round(h.temp)}°</div>
-    ${h.pop > 0 ? `<div class="rain">${h.pop}%</div>` : ''}
+    ${hourRow(h.wind, `💨 ${round(h.wind)} м/с`, 'Вітер', '#80CBC4')}
+    ${hourRow(h.hum, `💧 ${round(h.hum)}%`, 'Вологість', '#64B5F6')}
+    ${hourRow(h.uv, `☀️ UV ${round(h.uv)}`, 'УФ-індекс', uvColor(h.uv))}
+    ${h.pop > 0 ? `<div class="rain" title="Ймовірність опадів">☔ ${h.pop}%</div>` : ''}
   </div>`;
 }
 
@@ -267,6 +274,7 @@ function weatherView() {
         ${badge('💨', round(c.wind) + ' м/с', '#80CBC4')}
         ${badge('🌡', round(c.pressure) + ' гПа', '#FFB74D')}
         ${badge('🧭', windDir(c.windDir), '#CE93D8')}
+        ${hours[0]?.uv != null ? badge('☀️', 'UV ' + round(hours[0].uv), uvColor(hours[0].uv)) : ''}
       </div>
     </section>
     ${hours.length ? `<section class="neu card"><div class="title">ПО ГОДИНАХ</div><div class="hours">${hours.map(hourChip).join('')}</div></section>` : ''}
@@ -406,7 +414,7 @@ function dayModal(i) {
     <div class="row"><div class="grow"><div style="font-size:17px;font-weight:600">${cap(fFull.format(dateUtc(d.d)))}</div>
       <div style="color:${tone(di.color)}">${esc(di.desc)}</div></div><span class="ms" style="font-size:56px;color:${tone(di.color)}">${di.icon}</span></div>
     <div class="row" style="margin-top:16px;flex-wrap:wrap;gap:8px">${badge('🔺', round(d.max) + '°', '#FFB74D')}${badge('🔻', round(d.min) + '°', '#64B5F6')}
-      ${d.sum > 0 ? badge('☔', d.sum.toFixed(1) + ' мм', '#64B5F6') : ''}${d.sunrise ? badge('🌅', hhmm(d.sunrise), '#FFD060') : ''}${d.sunset ? badge('🌇', hhmm(d.sunset), '#FF8866') : ''}</div>
+      ${d.sum > 0 ? badge('☔', d.sum.toFixed(1) + ' мм', '#64B5F6') : ''}${d.uv != null ? badge('☀️', 'UV ' + round(d.uv), uvColor(d.uv)) : ''}${d.sunrise ? badge('🌅', hhmm(d.sunrise), '#FFD060') : ''}${d.sunset ? badge('🌇', hhmm(d.sunset), '#FF8866') : ''}</div>
     ${hours.length ? `<div class="title" style="margin-top:18px">ПО ГОДИНАХ</div><div class="hours">${hours.map(hourChip).join('')}</div>` : ''}
   </div>`);
 }
@@ -505,6 +513,34 @@ document.addEventListener('visibilitychange', () => {
   // Вернулись в приложение спустя 30+ минут — обновить прогноз.
   if (document.visibilityState === 'visible' && state.weather && Date.now() - state.weather.updatedAt > 30 * 60 * 1000) refreshWeather();
 });
+
+/* ---------- прокрутка горизонтальных полос мышью (на тач-экранах работает свайп) ---------- */
+const strip = (e) => { const el = e.target.closest?.('.hours, .chips'); return el && el.scrollWidth > el.clientWidth ? el : null; };
+document.addEventListener('wheel', (e) => {
+  const el = strip(e);
+  if (!el || e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  const max = el.scrollWidth - el.clientWidth;
+  // На краю полосы колесо снова прокручивает страницу.
+  if (e.deltaY < 0 ? el.scrollLeft <= 0 : el.scrollLeft >= max - 1) return;
+  e.preventDefault();
+  el.scrollLeft += e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
+}, { passive: false });
+let drag = null, dragged = false;
+document.addEventListener('pointerdown', (e) => {
+  dragged = false;
+  const el = e.pointerType === 'mouse' && e.button === 0 ? strip(e) : null;
+  // Нажатие на саму полосу прокрутки обрабатывает браузер.
+  if (el && e.clientY < el.getBoundingClientRect().top + el.clientHeight) drag = { el, x: e.clientX, left: el.scrollLeft };
+});
+document.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x;
+  if (Math.abs(dx) > 5) dragged = true;
+  if (dragged) drag.el.scrollLeft = drag.left - dx;
+});
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { drag = null; });
+// После перетаскивания не нажимаем кнопку под курсором.
+document.addEventListener('click', (e) => { if (dragged) { dragged = false; e.preventDefault(); e.stopPropagation(); } }, true);
 
 /* ---------- старт ---------- */
 applyTheme(state.theme);

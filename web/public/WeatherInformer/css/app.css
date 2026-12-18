@@ -45,9 +45,16 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 .hours { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .hours::-webkit-scrollbar { display: none; }
-.hour { flex: none; width: 56px; border-radius: 16px; padding: 8px 4px; text-align: center; }
+@media (hover: hover) and (pointer: fine) {
+  .hours, .chips { cursor: grab; user-select: none; }
+  .hours:active, .chips:active { cursor: grabbing; }
+  .hours { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--sub) 45%, transparent) transparent; padding-bottom: 8px; }
+  .hours::-webkit-scrollbar { display: block; }
+}
+.hour { flex: none; width: 66px; border-radius: 16px; padding: 8px 4px; text-align: center; }
 .hour .ms { font-size: 28px; margin: 6px 0; }
-.hour .t { font-weight: 600; }
+.hour .t { font-weight: 600; margin-bottom: 4px; }
+.hour .hx, .hour .rain { font-size: 10.5px; line-height: 16px; white-space: nowrap; }
 .small { font-size: 10px; }
 .rain { color: #64B5F6; font-size: 10px; }
 
