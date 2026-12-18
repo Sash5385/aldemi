@@ -53,6 +53,7 @@ function localNowKey(offsetSec) {
 }
 const dateUtc = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
 const fDow = new Intl.DateTimeFormat('uk', { weekday: 'short', timeZone: 'UTC' });
+const fDate = new Intl.DateTimeFormat('uk', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const fFull = new Intl.DateTimeFormat('uk', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 const fStamp = new Intl.DateTimeFormat('uk', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -273,7 +274,7 @@ function weatherView() {
       ${w.daily.map((d, i) => {
         const di = wInfo(d.code);
         return `<button class="day" data-act="day" data-i="${i}">
-          <span class="dn">${dayLabel(d.d, today)}</span>
+          <span class="dn">${dayLabel(d.d, today)}<span class="dd">${fDate.format(dateUtc(d.d))}</span></span>
           <span class="ms" style="color:${tone(di.color)}">${di.icon}</span>
           <span class="grow"><span class="small muted ellipsis" style="display:block">${esc(di.desc)}</span>
             ${d.sum > 0 ? `<span class="rain">☔ ${d.sum.toFixed(1)} мм</span>` : ''}</span>

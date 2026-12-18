@@ -46,6 +46,10 @@
         "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
       },
       {
+        "source": "/WeatherInformer/@(js|css)/**",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      },
+      {
         "source": "/WeatherInformer/sw.js",
         "headers": [
           { "key": "Cache-Control", "value": "no-cache" },

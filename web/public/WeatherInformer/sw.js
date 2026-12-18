@@ -1,5 +1,5 @@
 // Service worker: оболочка приложения работает офлайн; данные кэширует само приложение (localStorage).
-const VERSION = 'wi-v1';
+const VERSION = 'wi-v2';
 const SHELL = ['/WeatherInformer', 'css/app.css', 'js/app.js', 'js/themes.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
