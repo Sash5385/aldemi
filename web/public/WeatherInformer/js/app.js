@@ -433,7 +433,12 @@ function settingsModal() {
 function render() {
   const view = $('#view');
   const hadFocus = document.activeElement?.id === 'q';
+  // Перерисовка не должна сбрасывать прокрутку полос (часы, темы новостей).
+  const key = state.tab === 'news' ? 'news-' + state.news.group : 'weather';
+  const lefts = view.dataset.key === key ? [...view.querySelectorAll('.hours, .chips')].map((el) => el.scrollLeft) : [];
   view.innerHTML = state.tab === 'news' ? newsView() : weatherView();
+  view.dataset.key = key;
+  view.querySelectorAll('.hours, .chips').forEach((el, i) => { if (lefts[i]) el.scrollLeft = lefts[i]; });
   document.querySelectorAll('.tab').forEach((b) => {
     const on = b.dataset.tab === state.tab;
     b.classList.toggle('on', on);
