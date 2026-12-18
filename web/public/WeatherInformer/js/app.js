@@ -463,6 +463,7 @@ function newsView() {
 
 /* ---------- модальные окна ---------- */
 let opener = null, ownBack = 0;
+let drag = null, dragged = false; // перетаскивание полос мышью
 const behind = (off) => { $('#view').inert = off; $('.tabs').inert = off; };
 function openModal(html) {
   const m = $('#modal'), top = m.hidden ? 0 : m.firstElementChild?.scrollTop;
@@ -546,10 +547,14 @@ function render() {
   const hadFocus = document.activeElement?.id === 'q';
   // Перерисовка не должна сбрасывать прокрутку полос (часы, темы новостей).
   const key = state.tab === 'news' ? 'news-' + state.news.group : 'weather';
-  const lefts = view.dataset.key === key ? [...view.querySelectorAll('.hours, .chips')].map((el) => el.scrollLeft) : [];
+  const strips = view.dataset.key === key ? [...view.querySelectorAll('.hours, .chips')] : [];
+  const lefts = strips.map((el) => el.scrollLeft), dragging = drag ? strips.indexOf(drag.el) : -1;
   view.innerHTML = state.tab === 'news' ? newsView() : weatherView();
   view.dataset.key = key;
-  view.querySelectorAll('.hours, .chips').forEach((el, i) => { if (lefts[i]) el.scrollLeft = lefts[i]; });
+  view.querySelectorAll('.hours, .chips').forEach((el, i) => {
+    if (lefts[i]) el.scrollLeft = lefts[i];
+    if (i === dragging) drag.el = el; // перерисовка не обрывает перетаскивание
+  });
   document.querySelectorAll('.tab').forEach((b) => {
     const on = b.dataset.tab === state.tab;
     b.classList.toggle('on', on);
@@ -653,7 +658,6 @@ document.addEventListener('wheel', (e) => {
   e.preventDefault();
   el.scrollLeft += e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
 }, { passive: false });
-let drag = null, dragged = false;
 document.addEventListener('pointerdown', (e) => {
   dragged = false;
   const el = e.pointerType === 'mouse' && e.button === 0 ? strip(e) : null;
