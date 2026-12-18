@@ -42,3 +42,16 @@ test("дубли убираются, новые сверху; windows-1251 чи�
   const buf = Buffer.concat([Buffer.from('<?xml version="1.0" encoding="windows-1251"?>'), Buffer.from([0xcf, 0xf0])]);
   assert.match(decodeBody(buf, "text/xml"), /Пр$/);
 });
+
+test("fresh: короткий срок кэша заставляет перечитать ленту", async (t) => {
+  let calls = 0, now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", async () => { calls++; return new Response("<rss><channel><item><title>Новина</title><link>https://example.com/1</link></item></channel></rss>"); });
+  const { loadFeed } = require("./news");
+  await loadFeed("m_5");
+  now += 2 * 60 * 1000;
+  await loadFeed("m_5");
+  assert.equal(calls, 1);
+  await loadFeed("m_5", 60 * 1000);
+  assert.equal(calls, 2);
+});

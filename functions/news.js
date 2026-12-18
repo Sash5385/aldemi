@@ -125,9 +125,9 @@ async function fetchSource(source) {
 }
 
 const cache = new Map(); // id → данные; живёт, пока жив экземпляр функции
-async function loadFeed(id) {
+async function loadFeed(id, ttl = TTL) {
   const hit = cache.get(id);
-  if (hit && Date.now() - hit.updatedAt < TTL) return { data: hit };
+  if (hit && Date.now() - hit.updatedAt < ttl) return { data: hit };
   const sources = FEEDS[id];
   const results = await Promise.allSettled(sources.map(fetchSource));
   const failed = [];

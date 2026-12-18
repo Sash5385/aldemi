@@ -288,7 +288,8 @@ function tempCurve(hours) {
 const hoursStrip = (hours, back) => {
   const rainRow = hours.some((h) => h.pop >= LIKELY);
   const nav = (dir, icon, label) => `<button class="nav" data-act="scroll" data-dir="${dir}" aria-label="${label}"><span aria-hidden="true" class="ms">${icon}</span></button>`;
-  return `<div class="hwrap"><div class="title">ПО ГОДИНАХ<span class="navs">${nav(-1, 'chevron_left', 'Попередні години')}${nav(1, 'chevron_right', 'Наступні години')}</span></div>
+  const ts = hours.map((h) => h.temp), lo = round(Math.min(...ts)), hi = round(Math.max(...ts));
+  return `<div class="hwrap"><div class="title">ПО ГОДИНАХ${hi - lo >= 2 ? `<span class="lohi">${lo}…${hi}°</span>` : ''}<span class="navs">${nav(-1, 'chevron_left', 'Попередні години')}${nav(1, 'chevron_right', 'Наступні години')}</span></div>
     <div class="hours">${hours.map((h) => hourChip(h, rainRow, back)).join('')}${tempCurve(hours)}</div></div>`;
 };
 
@@ -402,7 +403,7 @@ async function loadNews(force = false) {
   n.loading = true; n.notice = null;
   render();
   try {
-    const r = await getJson(`api/news.php?feed=${encodeURIComponent(id)}`);
+    const r = await getJson(`api/news.php?feed=${encodeURIComponent(id)}${force ? `&fresh=${Math.floor(Date.now() / 60000)}` : ''}`, null, 25000);
     if (seq !== newsSeq) return;
     n.items = r.items || [];
     memNews.set(id, { at: Date.now(), items: n.items });

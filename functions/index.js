@@ -12,7 +12,7 @@ exports.weatherNews = onRequest(
     const id = req.query.feed === undefined ? "g_world" : req.query.feed;
     if (typeof id !== "string" || !Object.hasOwn(FEEDS, id)) return res.status(400).json({ error: "unknown feed" });
 
-    const { data, stale } = await loadFeed(id);
+    const { data, stale } = await loadFeed(id, req.query.fresh === undefined ? undefined : 60 * 1000); // кнопка «Оновити»: данные не старше минуты
     if (data.error) return res.status(502).json(data);
     if (!stale) res.set("Cache-Control", "public, max-age=300");
     res.json(data);
