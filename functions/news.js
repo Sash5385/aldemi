@@ -10,7 +10,11 @@ const TOPICS = {
 };
 const MEDIA = [
   { name: "BBC Україна", url: "https://feeds.bbci.co.uk/ukrainian/rss.xml" },
-  { name: "Суспільне", url: "https://suspilne.media/rss/all.rss" },
+  // Прямая лента (suspilne.media/rss/all.rss) с серверов Google не отвечает — берём сайт через Google News.
+  {
+    name: "Суспільне", label: "Суспільне", aggregator: true,
+    url: `https://news.google.com/rss/search?q=${encodeURIComponent("site:suspilne.media -site:corp.suspilne.media when:1d")}&${G}`,
+  },
   { name: "Українська правда", url: "https://www.pravda.com.ua/rss/view_news/" },
   { name: "Європейська правда", url: "https://www.eurointegration.com.ua/rss/" },
   { name: "DW", url: "https://rss.dw.com/xml/rss-ukr-all" },
@@ -87,7 +91,7 @@ function parseFeed(xml, source) {
     const html = text(it.description) || text(it.summary) || encoded;
     out.push({
       title, link,
-      source: itemSource ?? (agg ? null : source.name),
+      source: source.label ?? itemSource ?? (agg ? null : source.name),
       publishedAt: parseDate(text(it.pubDate) || text(it.published) || text(it.updated) || text(it["dc:date"])),
       imageUrl: agg ? null : toHttps(findImage(it, html + encoded)),
       summary: agg ? null : plain(html, title),

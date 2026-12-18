@@ -10,6 +10,14 @@ test("Google News: источник срезается с конца загол�
   assert.deepEqual(i, { title: "Подія & факт", link: "https://a.ua/1", source: "Медіа", publishedAt: Date.UTC(2026, 11, 18, 8), imageUrl: null, summary: null });
 });
 
+test("медиа через Google News: подпись берётся из label", () => {
+  const [i] = parseFeed(
+    `<rss><channel><item><title>Подія - Суспільне | Новини</title><link>https://news.google.com/1</link><source url="https://suspilne.media">Суспільне | Новини</source></item></channel></rss>`,
+    { name: "Суспільне", label: "Суспільне", aggregator: true });
+  assert.equal(i.title, "Подія");
+  assert.equal(i.source, "Суспільне");
+});
+
 test("медиа-лента: картинка, описание из CDATA", () => {
   const [i] = parseFeed(
     `<rss><channel><item><title>Т</title><link>https://a.ua/2</link>

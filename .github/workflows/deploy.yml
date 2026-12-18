@@ -11,7 +11,8 @@ on:
 
 concurrency:
   group: deploy-aldemi
-  cancel-in-progress: true
+  # false: новий запуск чекає, а не обриває поточний деплой посередині (функція могла лишитися без доступу)
+  cancel-in-progress: false
 
 env:
   JUNO_REF: main
