@@ -4,7 +4,7 @@ const { onRequest } = require("firebase-functions/v2/https");
 const { loadFeed, FEEDS } = require("./news");
 
 exports.weatherNews = onRequest(
-  { region: "europe-west1", maxInstances: 3, memory: "256MiB", timeoutSeconds: 30 },
+  { region: "europe-west1", invoker: "public", maxInstances: 3, memory: "256MiB", timeoutSeconds: 30 },
   async (req, res) => {
     res.set("X-Content-Type-Options", "nosniff");
     res.set("Cache-Control", "no-store");
