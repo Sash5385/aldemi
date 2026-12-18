@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Погода і новини — WeatherInformer</title>
 <meta name="description" content="Прогноз погоди на 16 днів і головні новини українською.">
-<meta name="theme-color" content="#1E2A38">
+<meta name="theme-color" content="#0C0B0E">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -18,10 +18,10 @@
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<main id="view" aria-live="polite"></main>
+<main id="view"></main>
 <nav class="tabs neu" role="tablist">
-  <button class="tab" data-tab="weather" role="tab"><span class="ms">wb_sunny</span>Погода</button>
-  <button class="tab" data-tab="news" role="tab"><span class="ms">article</span>Новини</button>
+  <button class="tab" data-tab="weather" role="tab"><span aria-hidden="true" class="ms">wb_sunny</span>Погода</button>
+  <button class="tab" data-tab="news" role="tab"><span aria-hidden="true" class="ms">article</span>Новини</button>
 </nav>
 <div id="modal" class="modal" hidden></div>
 <script type="module" src="js/app.js"></script>

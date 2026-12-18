@@ -9,10 +9,16 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('wi_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('wi_' + k, JSON.stringify(v)); } catch { /* переполнено — не критично */ } },
 };
-async function getJson(url, signal) {
-  const r = await fetch(url, { signal });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.json();
+/** Запрос с пределом ожидания: зависшее соединение не должно оставлять вечную загрузку. */
+async function getJson(url, signal, timeout = 12000) {
+  const c = new AbortController(), stop = () => c.abort();
+  const timer = setTimeout(stop, timeout);
+  signal?.addEventListener('abort', stop);
+  try {
+    const r = await fetch(url, { signal: c.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
 }
 const isOffline = (e) => !navigator.onLine || e instanceof TypeError;
 
@@ -110,6 +116,7 @@ function applyTheme(id) {
   document.documentElement.style.colorScheme = t.dark ? 'dark' : 'light';
   $('meta[name=theme-color]').setAttribute('content', t.background);
   state.theme = t.id;
+  s.setProperty('--err', t.dark ? '#FF7B7B' : '#B3261E');
   s.setProperty('--warn', tone('#FFB74D'));
   s.setProperty('--rain', tone('#64B5F6'));
   store.set('theme', t.id);
@@ -129,13 +136,13 @@ function mapForecast(r, name, lat, lon) {
       code: C.weather_code, day: C.is_day === 1,
     },
     hourly: H.time.map((t, i) => ({
-      t, temp: H.temperature_2m[i], code: H.weather_code[i] ?? 0,
-      pop: H.precipitation_probability?.[i] ?? 0, wind: H.wind_speed_10m?.[i], hum: H.relative_humidity_2m?.[i], uv: H.uv_index?.[i],
+      t, temp: H.temperature_2m[i], code: H.weather_code[i],
+      pop: H.precipitation_probability?.[i], wind: H.wind_speed_10m?.[i], hum: H.relative_humidity_2m?.[i], uv: H.uv_index?.[i],
       feels: H.apparent_temperature?.[i], pres: H.surface_pressure?.[i],
       day: (H.is_day?.[i] ?? 1) === 1,
     })).filter((h) => h.temp != null),
     daily: D.time.map((d, i) => ({
-      d, max: D.temperature_2m_max[i], min: D.temperature_2m_min[i], code: D.weather_code[i] ?? 0,
+      d, max: D.temperature_2m_max[i], min: D.temperature_2m_min[i], code: D.weather_code[i],
       sum: D.precipitation_sum?.[i] ?? 0, uv: D.uv_index_max?.[i], sunrise: D.sunrise?.[i] ?? null, sunset: D.sunset?.[i] ?? null,
     })).filter((x) => x.max != null && x.min != null),
   };
@@ -148,7 +155,9 @@ async function fetchForecast(lat, lon, name) {
     daily: 'temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,sunrise,sunset,uv_index_max',
     timezone: 'auto', forecast_days: 16, wind_speed_unit: 'ms',
   });
-  return mapForecast(await getJson(`${FORECAST}?${q}`), name, lat, lon);
+  const load = () => getJson(`${FORECAST}?${q}`);
+  const r = await load().catch((e) => { if (isOffline(e)) throw e; return load(); }); // одна повторная попытка
+  return mapForecast(r, name, lat, lon);
 }
 function currentPosition() {
   return new Promise((res) => {
@@ -167,19 +176,24 @@ async function reverseCity(lat, lon) {
   } catch { return 'Поточна локація'; }
 }
 
+const samePlace = (w, l) => Math.abs(w.lat - l.lat) < 0.05 && Math.abs(w.lon - l.lon) < 0.05;
 let refreshSeq = 0;
 async function refreshWeather() {
   const seq = ++refreshSeq;
   state.wLoading = true;
+  // Погоду прежнего города нельзя показывать под именем нового.
+  if (state.weather && !samePlace(state.weather, state.loc)) state.weather = null;
   render();
   let { name, lat, lon, gps } = state.loc;
   let notice = null;
   if (gps) {
     const p = await currentPosition();
+    if (seq !== refreshSeq) return;
     if (p && !p.error) {
       lat = p.lat; lon = p.lon;
       name = await reverseCity(lat, lon);
     } else {
+      if (p?.error === 'denied') { gps = false; state.loc = { ...state.loc, gps }; store.set('loc', state.loc); }
       notice = p?.error === 'denied' ? 'Доступ до геолокації не надано' : `Не вдалося визначити місцезнаходження — показую ${name}`;
     }
   }
@@ -194,12 +208,12 @@ async function refreshWeather() {
   } catch (e) {
     if (seq !== refreshSeq) return;
     const c = state.weather;
-    const near = c && Math.abs(c.lat - lat) < 0.05 && Math.abs(c.lon - lon) < 0.05;
+    const near = c && samePlace(c, { lat, lon });
     if (near) {
       c.fromCache = true;
       state.wMsg = notice || `Немає з'єднання · дані від ${fStamp.format(c.updatedAt)}`;
     } else {
-      state.weather = near ? c : null;
+      state.weather = null;
       state.wMsg = isOffline(e) ? "Немає з'єднання з інтернетом" : 'Не вдалося завантажити прогноз';
     }
   }
@@ -208,17 +222,24 @@ async function refreshWeather() {
 }
 
 let searchTimer = 0, searchAbort = null;
+function setSearch(open) {
+  clearTimeout(searchTimer);
+  searchAbort?.abort();
+  state.search = { open, q: '', results: [], msg: '' };
+}
 function onSearchInput(q) {
   state.search.q = q;
   clearTimeout(searchTimer);
   searchAbort?.abort();
-  if (q.trim().length < 2) { state.search.results = []; renderResults(); return; }
+  if (q.trim().length < 2) { state.search.results = []; state.search.msg = ''; renderResults(); return; }
   searchTimer = setTimeout(async () => {
-    searchAbort = new AbortController();
+    const { signal } = (searchAbort = new AbortController());
     try {
-      const r = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q.trim())}&count=6&language=uk`, searchAbort.signal);
+      const r = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q.trim())}&count=6&language=uk`, signal);
+      if (signal.aborted) return;
       state.search.results = r.results || [];
-    } catch (e) { if (e.name === 'AbortError') return; state.search.results = []; }
+      state.search.msg = state.search.results.length ? '' : 'Нічого не знайдено';
+    } catch (e) { if (signal.aborted) return; state.search.results = []; state.search.msg = isOffline(e) ? "Немає з'єднання з інтернетом" : 'Пошук не відповідає, спробуйте ще раз'; }
     renderResults();
   }, 300);
 }
@@ -227,7 +248,7 @@ function selectCity(i) {
   if (!r) return;
   state.loc = { name: r.name, lat: r.latitude, lon: r.longitude, gps: false };
   store.set('loc', state.loc);
-  state.search = { open: false, q: '', results: [] };
+  setSearch(false);
   refreshWeather();
 }
 
@@ -237,7 +258,7 @@ function upcomingHours(w, n = 24) {
   return w.hourly.filter((h) => h.t >= from).slice(0, n);
 }
 const wIcon = (i, cls = '') => `<img class="wi ${cls}" src="icons/w/${i.icon}.svg" alt="${esc(i.desc)}" title="${esc(i.desc)}" draggable="false">`;
-const tile = (icon, value, label, color) => `<div class="tile" style="--c:${tone(color)}"><span class="ms">${icon}</span><b>${esc(value)}</b><small>${esc(label)}</small></div>`;
+const tile = (icon, value, label, color) => `<div class="tile" style="--c:${tone(color)}"><span aria-hidden="true" class="ms">${icon}</span><b>${esc(value)}</b><small>${esc(label)}</small></div>`;
 // Колір за шкалою ВООЗ: низький, помірний, високий, дуже високий, екстремальний.
 const uvColor = (uv) => { const v = round(uv); return v < 3 ? '#81C784' : v < 6 ? '#FFD060' : v < 8 ? '#FFB74D' : v < 11 ? '#FF8866' : '#CE93D8'; };
 const mmHg = (hpa) => (hpa == null ? '—' : round(hpa * 0.750062));
@@ -249,8 +270,8 @@ function hourChip(h, rainRow, back) {
     <span class="ht">${hhmm(h.t)}</span>
     ${wIcon(i)}
     <span class="t">${round(h.temp)}°</span>
-    ${h.wind == null ? '' : `<span class="hx"><i class="ms">air</i>${round(h.wind)} м/с</span>`}
-    ${rainRow ? `<span class="hx">${h.pop >= LIKELY ? `<i class="ms">rainy</i>${round(h.pop)}%` : ''}</span>` : ''}
+    ${h.wind == null ? '' : `<span class="hx"><i aria-hidden="true" class="ms">air</i>${round(h.wind)} м/с</span>`}
+    ${rainRow ? `<span class="hx">${h.pop >= LIKELY ? `<i aria-hidden="true" class="ms">rainy</i>${round(h.pop)}%` : ''}</span>` : ''}
   </button>`;
 }
 
@@ -266,15 +287,16 @@ function tempCurve(hours) {
 }
 const hoursStrip = (hours, back) => {
   const rainRow = hours.some((h) => h.pop >= LIKELY);
-  const nav = (dir, icon, label) => `<button class="nav" data-act="scroll" data-dir="${dir}" aria-label="${label}"><span class="ms">${icon}</span></button>`;
+  const nav = (dir, icon, label) => `<button class="nav" data-act="scroll" data-dir="${dir}" aria-label="${label}"><span aria-hidden="true" class="ms">${icon}</span></button>`;
   return `<div class="hwrap"><div class="title">ПО ГОДИНАХ<span class="navs">${nav(-1, 'chevron_left', 'Попередні години')}${nav(1, 'chevron_right', 'Наступні години')}</span></div>
     <div class="hours">${hours.map((h) => hourChip(h, rainRow, back)).join('')}${tempCurve(hours)}</div></div>`;
 };
 
+const plural = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'ДЕНЬ' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'ДНІ' : 'ДНІВ');
 function weatherView() {
   const { loc, weather: w, search: s } = state;
   const btn = (act, icon, label, cls = '', color = 'var(--accent)') =>
-    `<button class="circle neu" data-act="${act}" aria-label="${label}" style="color:${color}"><span class="ms ${cls}">${icon}</span></button>`;
+    `<button class="circle neu" data-act="${act}" aria-label="${label}" style="color:${color}"><span aria-hidden="true" class="ms ${cls}">${icon}</span></button>`;
   const top = `
     <div class="row top">
       ${btn('search', s.open ? 'close' : 'search', s.open ? 'Закрити пошук' : 'Пошук міста')}
@@ -298,7 +320,9 @@ function weatherView() {
   const c = w.current, ci = wInfo(c.code, c.day);
   const today = localNowKey(w.offset).slice(0, 10);
   const hours = upcomingHours(w);
-  const dLo = Math.min(...w.daily.map((d) => d.min)), dSpan = Math.max(...w.daily.map((d) => d.max)) - dLo || 1;
+  // В сохранённом прогнозе могут быть уже прошедшие дни.
+  const days = w.daily.map((d, i) => ({ ...d, i })).filter((d) => d.d >= today);
+  const dLo = Math.min(...days.map((d) => d.min)), dSpan = Math.max(...days.map((d) => d.max)) - dLo || 1;
   const pct = (t) => (((t - dLo) / dSpan) * 100).toFixed(1);
   return top + `
   <div class="stack">
@@ -317,18 +341,18 @@ function weatherView() {
       </div>
     </section>
     ${hours.length ? `<section class="neu card">${hoursStrip(hours)}</section>` : ''}
-    <section class="neu card"><div class="title" style="--bar:#FFB74D">${w.daily.length} ДНІВ</div><div class="days">
-      ${w.daily.map((d, i) => {
+    ${days.length ? `<section class="neu card"><div class="title" style="--bar:#FFB74D">${days.length} ${plural(days.length)}</div><div class="days">
+      ${days.map((d) => {
         const di = wInfo(d.code);
-        return `<button class="day" data-act="day" data-i="${i}">
+        return `<button class="day" data-act="day" data-i="${d.i}">
           <span class="dn">${dayLabel(d.d, today)}<span class="dd">${fDate.format(dateUtc(d.d))}</span></span>
           ${wIcon(di)}
           <span class="grow"><span class="ds muted">${esc(di.desc)}</span>
-            ${d.sum > 0 ? `<span class="rain"><i class="ms">rainy</i>${d.sum.toFixed(1)} мм</span>` : ''}</span>
-          <span class="range"><span class="muted">${round(d.min)}°</span><i class="bar"><i style="left:${pct(d.min)}%;right:${(100 - pct(d.max)).toFixed(1)}%"></i></i><b>${round(d.max)}°</b></span>
+            ${d.sum > 0 ? `<span class="rain"><i aria-hidden="true" class="ms">rainy</i>${d.sum.toFixed(1)} мм</span>` : ''}</span>
+          <span class="range"><span class="muted">${round(d.min)}°</span><i class="scale"><i style="left:${pct(d.min)}%;right:${(100 - pct(d.max)).toFixed(1)}%"></i></i><b>${round(d.max)}°</b></span>
         </button>`;
       }).join('')}</div>
-    </section>
+    </section>` : ''}
   </div>`;
 }
 
@@ -336,11 +360,11 @@ function renderResults() {
   const el = $('#results');
   if (!el) return;
   const r = state.search.results;
-  el.className = state.search.open && r.length ? 'neu results' : '';
-  el.innerHTML = state.search.open ? r.map((x, i) => {
+  el.className = state.search.open && (r.length || state.search.msg) ? 'neu results' : '';
+  el.innerHTML = !state.search.open ? '' : !r.length && state.search.msg ? `<div class="muted none" role="status">${esc(state.search.msg)}</div>` : r.map((x, i) => {
     const sub = [x.admin1, x.country].filter(Boolean).join(', ');
-    return `<button data-act="city" data-i="${i}"><span class="ms" style="color:var(--accent);font-size:16px">location_on</span><span class="ellipsis">${esc(x.name)}${sub ? `<span class="muted">, ${esc(sub)}</span>` : ''}</span></button>`;
-  }).join('') : '';
+    return `<button data-act="city" data-i="${i}"><span aria-hidden="true" class="ms" style="color:var(--accent);font-size:16px">location_on</span><span class="ellipsis">${esc(x.name)}${sub ? `<span class="muted">, ${esc(sub)}</span>` : ''}</span></button>`;
+  }).join('');
 }
 
 /* ---------- новости ---------- */
@@ -406,7 +430,7 @@ function newsView() {
   const n = state.news, w = state.weather;
   let strip = '<span class="grow muted">Погода завантажується…</span>';
   if (w) {
-    const c = w.current, i = wInfo(c.code, c.day), d = w.daily[0];
+    const c = w.current, i = wInfo(c.code, c.day), d = w.daily.find((x) => x.d >= localNowKey(w.offset).slice(0, 10));
     strip = `${wIcon(i)}
       <span style="font-size:24px;font-weight:300">${round(c.temp)}°</span>
       <span class="grow"><span class="ellipsis" style="display:block;font-weight:500">${esc(state.loc.name)}</span>
@@ -429,20 +453,42 @@ function newsView() {
       }).join('')}
     </div>`;
 
-  return `<button class="strip neu row" data-act="tab" data-tab="weather">${strip}<span class="ms" style="color:var(--accent)">chevron_right</span></button>
+  return `<button class="strip neu row" data-act="tab" data-tab="weather">${strip}<span aria-hidden="true" class="ms" style="color:var(--accent)">chevron_right</span></button>
     <div class="row" style="margin-top:10px"><div class="seg neu grow">${chips(GROUPS, true, n.group, 'group')}</div>
-      <button class="circle neu" data-act="news-refresh" aria-label="Оновити"><span class="ms ${n.loading ? 'a-spin' : ''}">refresh</span></button></div>
+      <button class="circle neu" data-act="news-refresh" aria-label="Оновити"><span aria-hidden="true" class="ms ${n.loading ? 'a-spin' : ''}">refresh</span></button></div>
     <div class="chips">${chips(FEEDS[n.group], false, n.feed, 'feed')}</div>
     ${body}`;
 }
 
 /* ---------- модальные окна ---------- */
+let opener = null, ownBack = 0;
+const behind = (off) => { $('#view').inert = off; $('.tabs').inert = off; };
 function openModal(html) {
-  const m = $('#modal');
+  const m = $('#modal'), top = m.hidden ? 0 : m.firstElementChild?.scrollTop;
+  if (m.hidden) {
+    opener = document.activeElement;
+    history.pushState({ modal: true }, ''); // «Назад» на телефоне закрывает окно, а не приложение
+  }
   m.innerHTML = html;
   m.hidden = false;
+  behind(true);
+  m.firstElementChild.scrollTop = top;
+  $('.circle', m)?.focus({ preventScroll: true });
 }
-function closeModal() { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; }
+function hideModal() {
+  const m = $('#modal');
+  m.hidden = true; m.innerHTML = '';
+  behind(false);
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+}
+function closeModal() {
+  hideModal();
+  if (history.state?.modal) { ownBack++; history.back(); }
+}
+window.addEventListener('popstate', () => {
+  if (ownBack) { ownBack--; return; }
+  if (!$('#modal').hidden) hideModal();
+});
 
 const sheetHead = (icon, title, info, btn) => `<div class="row">${icon}<div class="grow"><div data-h style="font-size:18px;line-height:24px;font-weight:600">${title}</div>
       <div class="muted">${esc(info.desc)}</div></div>${btn}</div>`;
@@ -450,9 +496,9 @@ function hourModal(t, back) {
   const h = state.weather?.hourly.find((x) => x.t === t);
   if (!h) return;
   const i = wInfo(h.code, h.day), fromDay = back != null;
-  openModal(`<div class="sheet neu" role="dialog" aria-label="Прогноз на годину">
+  openModal(`<div class="sheet neu" role="dialog" aria-modal="true" aria-label="Прогноз на годину">
     ${sheetHead(wIcon(i, 'big'), `${hhmm(t)} · ${round(h.temp)}°`, { desc: `${i.desc}, ${fDate.format(dateUtc(t.slice(0, 10)))}` },
-      `<button class="circle neu" data-act="${fromDay ? 'day' : 'close'}" data-i="${back ?? ''}" aria-label="${fromDay ? 'Назад до дня' : 'Закрити'}"><span class="ms">${fromDay ? 'arrow_back' : 'close'}</span></button>`)}
+      `<button class="circle neu" data-act="${fromDay ? 'day' : 'close'}" data-i="${back ?? ''}" aria-label="${fromDay ? 'Назад до дня' : 'Закрити'}"><span aria-hidden="true" class="ms">${fromDay ? 'arrow_back' : 'close'}</span></button>`)}
     <div class="tiles three">
       ${tile('thermostat', val(h.feels, '°'), 'Відчувається', '#FFB74D')}
       ${tile('air', val(h.wind, ' м/с'), 'Вітер', '#80CBC4')}
@@ -469,8 +515,8 @@ function dayModal(i) {
   if (!d) return;
   const di = wInfo(d.code), [weekday, date] = fFull.format(dateUtc(d.d)).split(', ');
   const hours = w.hourly.filter((h) => h.t.startsWith(d.d));
-  openModal(`<div class="sheet neu" role="dialog" aria-label="Прогноз на день">
-    ${sheetHead(wIcon(di, 'big'), cap(weekday), { desc: `${date} · ${di.desc}` }, '<button class="circle neu" data-act="close" aria-label="Закрити"><span class="ms">close</span></button>')}
+  openModal(`<div class="sheet neu" role="dialog" aria-modal="true" aria-label="Прогноз на день">
+    ${sheetHead(wIcon(di, 'big'), cap(weekday), { desc: `${date} · ${di.desc}` }, '<button class="circle neu" data-act="close" aria-label="Закрити"><span aria-hidden="true" class="ms">close</span></button>')}
     <div class="tiles three">
       ${tile('arrow_upward', round(d.max) + '°', 'Максимум', '#FFB74D')}
       ${tile('arrow_downward', round(d.min) + '°', 'Мінімум', '#64B5F6')}
@@ -484,12 +530,12 @@ function dayModal(i) {
 }
 
 function settingsModal() {
-  openModal(`<div class="sheet neu" role="dialog" aria-label="Налаштування">
+  openModal(`<div class="sheet neu" role="dialog" aria-modal="true" aria-label="Налаштування">
     <div class="row" style="margin-bottom:16px"><div class="grow" style="font-size:20px;font-weight:600">Тема</div>
-      <button class="circle neu" data-act="close" aria-label="Закрити"><span class="ms">close</span></button></div>
+      <button class="circle neu" data-act="close" aria-label="Закрити"><span aria-hidden="true" class="ms">close</span></button></div>
     <div class="themes">${THEMES.map((t) => `<button class="theme" data-act="theme" data-id="${t.id}" style="background:${t.background};color:${t.onBackground}">
       <span class="dots"><i style="background:${t.accent}"></i><i style="background:${t.surfaceLight}"></i><i style="background:${t.surfaceDark}"></i></span>
-      <span class="row"><b class="grow">${esc(t.name)}</b>${t.id === state.theme ? `<span class="ms" style="color:${t.accent}">check</span>` : ''}</span></button>`).join('')}</div>
+      <span class="row"><b class="grow">${esc(t.name)}</b>${t.id === state.theme ? `<span aria-hidden="true" class="ms" style="color:${t.accent}">check</span>` : ''}</span></button>`).join('')}</div>
   </div>`);
 }
 
@@ -521,9 +567,10 @@ function setTab(tab) {
   history.replaceState(null, '', location.pathname + location.search + (tab === 'news' ? '#news' : ''));
   window.scrollTo(0, 0);
   render();
-  if (tab === 'news' && !state.news.items.length && !state.news.loading) loadNews();
+  if (tab === 'news' && !state.news.loading) loadNews(); // свежие (до 10 минут) берутся из памяти
 }
 
+let dayLeft = 0;
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act], .tab');
   if (!el) {
@@ -535,7 +582,7 @@ document.addEventListener('click', (e) => {
   switch (act) {
     case 'search': {
       const open = !state.search.open;
-      state.search = { open, q: '', results: [] };
+      setSearch(open);
       render();
       if (open) $('#q')?.focus();
       break;
@@ -548,9 +595,14 @@ document.addEventListener('click', (e) => {
       break;
     case 'refresh': refreshWeather(); break;
     case 'settings': settingsModal(); break;
-    case 'theme': applyTheme(el.dataset.id); settingsModal(); render(); break;
-    case 'day': dayModal(Number(el.dataset.i)); break;
-    case 'hour': hourModal(el.dataset.t, el.dataset.back == null ? null : Number(el.dataset.back)); break;
+    case 'theme': applyTheme(el.dataset.id); settingsModal(); $(`.theme[data-id=${el.dataset.id}]`).focus({ preventScroll: true }); render(); break;
+    case 'day': {
+      const left = el.closest('.sheet') ? dayLeft : 0; // возврат из окна часа — на то же место
+      dayModal(Number(el.dataset.i));
+      if (left) $('.sheet .hours').scrollLeft = left;
+      break;
+    }
+    case 'hour': dayLeft = el.closest('.sheet .hours')?.scrollLeft ?? 0; hourModal(el.dataset.t, el.dataset.back == null ? null : Number(el.dataset.back)); break;
     case 'scroll': {
       const strip = el.closest('.hwrap').querySelector('.hours');
       strip.scrollBy({ left: Number(el.dataset.dir) * (strip.clientWidth + 8), behavior: 'smooth' });
@@ -571,15 +623,23 @@ document.addEventListener('input', (e) => { if (e.target.id === 'q') onSearchInp
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!$('#modal').hidden) closeModal();
-    else if (state.search.open) { state.search = { open: false, q: '', results: [] }; render(); }
+    else if (state.search.open) { setSearch(false); render(); }
   }
   if (e.key === 'Enter' && e.target.id === 'q' && state.search.results.length) selectCity(0);
 });
 window.addEventListener('hashchange', () => setTab(location.hash === '#news' ? 'news' : 'weather'));
-document.addEventListener('visibilitychange', () => {
-  // Вернулись в приложение спустя 30+ минут — обновить прогноз.
-  if (document.visibilityState === 'visible' && state.weather && Date.now() - state.weather.updatedAt > 30 * 60 * 1000) refreshWeather();
-});
+/** Прогноз старше 30 минут и открытые новости старше 10 минут обновляем сами. */
+function freshen() {
+  if (document.visibilityState !== 'visible') return;
+  if (!state.wLoading && (!state.weather || Date.now() - state.weather.updatedAt > 30 * 60 * 1000)) refreshWeather();
+  if (state.tab === 'news' && !state.news.loading && window.scrollY < 200) {
+    const mem = memNews.get(state.news.feed);
+    if (!mem || Date.now() - mem.at > 10 * 60 * 1000) loadNews();
+  }
+}
+document.addEventListener('visibilitychange', freshen);
+window.addEventListener('online', freshen);
+setInterval(freshen, 5 * 60 * 1000);
 
 /* ---------- прокрутка горизонтальных полос мышью (на тач-экранах работает свайп) ---------- */
 const strip = (e) => { const el = e.target.closest?.('.hours, .chips'); return el && el.scrollWidth > el.clientWidth ? el : null; };
@@ -613,15 +673,18 @@ document.addEventListener('scrollend', (e) => {
   const to = step ? Math.min(Math.round(el.scrollLeft / step) * step, el.scrollWidth - el.clientWidth) : 0;
   if (Math.abs(to - el.scrollLeft) > 1.5) el.scrollTo({ left: to, behavior: 'smooth' });
 }, true);
-for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { drag = null; });
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { drag = null; setTimeout(() => { dragged = false; }); });
 // После перетаскивания не нажимаем кнопку под курсором.
 document.addEventListener('click', (e) => { if (dragged) { dragged = false; e.preventDefault(); e.stopPropagation(); } }, true);
 
 /* ---------- старт ---------- */
+if (history.state?.modal) history.replaceState(null, '');
 applyTheme(state.theme);
 render();
 refreshWeather();
 if (state.tab === 'news') loadNews();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  // Вышла новая версия — показываем её сразу, а не со второго открытия.
+  if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if ($('#modal').hidden && !state.search.open) location.reload(); }, { once: true });
   navigator.serviceWorker.register('sw.js', { scope: '/WeatherInformer' }).catch(() => {});
 }
