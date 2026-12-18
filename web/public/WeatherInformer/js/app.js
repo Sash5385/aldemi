@@ -38,7 +38,7 @@ function wInfo(code, isDay = true) {
 }
 // В светлых темах яркие цвета погоды (снег, облака) сливаются с фоном — затемняем.
 const isDarkTheme = () => (THEMES.find((t) => t.id === state.theme) || THEMES[0]).dark;
-const tone = (c) => (isDarkTheme() ? c : `color-mix(in srgb, ${c} 70%, #000)`);
+const tone = (c) => (isDarkTheme() ? c : `color-mix(in srgb, ${c} 50%, #000)`);
 const windDir = (deg) => ['Пн', 'ПнСх', 'Сх', 'ПдСх', 'Пд', 'ПдЗх', 'Зх', 'ПнЗх'][Math.floor((((deg % 360) + 360) % 360 + 22.5) / 45) % 8];
 
 /*
@@ -86,6 +86,16 @@ const state = {
 if (state.weather) state.weather.fromCache = true;
 
 /* ---------- темы ---------- */
+const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+/** Акцент светлой темы затемняем, пока текст этим цветом не станет читаемым (контраст 4.5+). */
+function readableAccent(t) {
+  let c = t.accent;
+  for (let k = 0.95; !t.dark && k > 0.2 && Math.min(contrast(c, t.surface), contrast(c, t.background)) < 5.2; k -= 0.05) {
+    c = '#' + [1, 3, 5].map((i) => Math.round(parseInt(t.accent.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+  }
+  return c;
+}
 function applyTheme(id) {
   const t = THEMES.find((x) => x.id === id) || THEMES[0];
   const s = document.documentElement.style;
@@ -93,13 +103,15 @@ function applyTheme(id) {
   s.setProperty('--surface', t.surface);
   s.setProperty('--sl', t.surfaceLight);
   s.setProperty('--sd', t.surfaceDark);
-  s.setProperty('--accent', t.accent);
+  s.setProperty('--accent', readableAccent(t));
   s.setProperty('--text', t.onBackground);
   s.setProperty('--sub', t.onSurface);
   document.documentElement.dataset.theme = t.id;
   document.documentElement.style.colorScheme = t.dark ? 'dark' : 'light';
   $('meta[name=theme-color]').setAttribute('content', t.background);
   state.theme = t.id;
+  s.setProperty('--warn', tone('#FFB74D'));
+  s.setProperty('--rain', tone('#64B5F6'));
   store.set('theme', t.id);
 }
 
@@ -119,6 +131,7 @@ function mapForecast(r, name, lat, lon) {
     hourly: H.time.map((t, i) => ({
       t, temp: H.temperature_2m[i], code: H.weather_code[i] ?? 0,
       pop: H.precipitation_probability?.[i] ?? 0, wind: H.wind_speed_10m?.[i], hum: H.relative_humidity_2m?.[i], uv: H.uv_index?.[i],
+      feels: H.apparent_temperature?.[i], pres: H.surface_pressure?.[i],
       day: (H.is_day?.[i] ?? 1) === 1,
     })).filter((h) => h.temp != null),
     daily: D.time.map((d, i) => ({
@@ -131,7 +144,7 @@ async function fetchForecast(lat, lon, name) {
   const q = new URLSearchParams({
     latitude: lat, longitude: lon,
     current: 'temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure,weather_code,is_day',
-    hourly: 'temperature_2m,weather_code,precipitation_probability,is_day,wind_speed_10m,relative_humidity_2m,uv_index',
+    hourly: 'temperature_2m,weather_code,precipitation_probability,is_day,wind_speed_10m,relative_humidity_2m,uv_index,apparent_temperature,surface_pressure',
     daily: 'temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,sunrise,sunset,uv_index_max',
     timezone: 'auto', forecast_days: 16, wind_speed_unit: 'ms',
   });
@@ -227,29 +240,36 @@ const wIcon = (i, cls = '') => `<img class="wi ${cls}" src="icons/w/${i.icon}.sv
 const tile = (icon, value, label, color) => `<div class="tile" style="--c:${tone(color)}"><span class="ms">${icon}</span><b>${esc(value)}</b><small>${esc(label)}</small></div>`;
 // Колір за шкалою ВООЗ: низький, помірний, високий, дуже високий, екстремальний.
 const uvColor = (uv) => { const v = round(uv); return v < 3 ? '#81C784' : v < 6 ? '#FFD060' : v < 8 ? '#FFB74D' : v < 11 ? '#FF8866' : '#CE93D8'; };
-const hourRow = (v, text, title, color) => (v == null ? '' : `<div class="hx" title="${title}" style="--c:${tone(color)}">${text}</div>`);
-function hourChip(h) {
+const mmHg = (hpa) => (hpa == null ? '—' : round(hpa * 0.750062));
+const val = (v, unit = '') => (v == null ? '—' : round(v) + unit);
+const LIKELY = 20; // с какой вероятности (%) осадки видны сразу, без нажатия на час
+function hourChip(h, rainRow, back) {
   const i = wInfo(h.code, h.day);
-  return `<div class="hour" style="--c:${i.color}">
-    <div class="small muted">${hhmm(h.t)}</div>
+  return `<button class="hour" data-act="hour" data-t="${h.t}" ${back == null ? '' : `data-back="${back}"`} style="--c:${i.color}" aria-label="${hhmm(h.t)}, ${esc(i.desc)}, ${round(h.temp)}°, докладніше">
+    <span class="ht">${hhmm(h.t)}</span>
     ${wIcon(i)}
-    <div class="t">${round(h.temp)}°</div>
-    ${hourRow(h.wind, `<i class="ms">air</i>${round(h.wind)} м/с`, 'Вітер', '#80CBC4')}
-    ${hourRow(h.hum, `<i class="ms">water_drop</i>${round(h.hum)}%`, 'Вологість', '#64B5F6')}
-    ${hourRow(h.uv, `<i class="ms">light_mode</i>UV ${round(h.uv)}`, 'УФ-індекс', uvColor(h.uv))}
-    ${hourRow(h.pop, `<i class="ms">rainy</i>${round(h.pop)}%`, 'Ймовірність опадів', '#64B5F6')}
-  </div>`;
+    <span class="t">${round(h.temp)}°</span>
+    ${h.wind == null ? '' : `<span class="hx"><i class="ms">air</i>${round(h.wind)} м/с</span>`}
+    ${rainRow ? `<span class="hx">${h.pop >= LIKELY ? `<i class="ms">rainy</i>${round(h.pop)}%` : ''}</span>` : ''}
+  </button>`;
 }
 
 /** Линия температуры под часами: точка i стоит по центру карточки i. */
 function tempCurve(hours) {
-  const n = hours.length, ts = hours.map((h) => h.temp), lo = Math.min(...ts), hi = Math.max(...ts), span = Math.max(hi - lo, 4);
-  const pt = ts.map((t, i) => [i * 100 + 50, 22 - ((t - (lo + hi) / 2) / span) * 28]);
+  const n = hours.length, ts = hours.map((h) => h.temp), lo = Math.min(...ts), hi = Math.max(...ts);
+  if (n < 2 || round(hi) - round(lo) < 2) return ''; // ровная погода — линия ничего не сообщает
+  const pt = ts.map((t, i) => [i * 100 + 50, 24 + ((hi - t) / (hi - lo)) * 20]);
   const line = pt.map(([x, y], i) => (i ? `C${x - 50} ${pt[i - 1][1].toFixed(1)} ${x - 50} ${y.toFixed(1)} ${x} ${y.toFixed(1)}` : `M0 ${y.toFixed(1)}H${x}`)).join('') + `H${n * 100}`;
-  return `<div class="curve" style="grid-column:1/span ${n}" aria-hidden="true"><svg viewBox="0 0 ${n * 100} 44" preserveAspectRatio="none">
-    <path class="area" d="${line}V44H0Z"/><path class="line" d="${line}"/></svg></div>`;
+  const mark = (t, cls) => `<b class="${cls}" style="left:${((ts.indexOf(t) + 0.5) / n) * 100}%">${round(t)}°</b>`;
+  return `<div class="curve" style="grid-column:1/span ${n}" aria-hidden="true"><svg viewBox="0 0 ${n * 100} 68" preserveAspectRatio="none">
+    <path class="area" d="${line}V68H0Z"/><path class="line" d="${line}"/></svg>${mark(hi, 'hi')}${mark(lo, 'lo')}</div>`;
 }
-const hoursStrip = (hours) => `<div class="hwrap"><div class="hours">${hours.map(hourChip).join('')}${hours.length > 1 ? tempCurve(hours) : ''}</div></div>`;
+const hoursStrip = (hours, back) => {
+  const rainRow = hours.some((h) => h.pop >= LIKELY);
+  const nav = (dir, icon, label) => `<button class="nav" data-act="scroll" data-dir="${dir}" aria-label="${label}"><span class="ms">${icon}</span></button>`;
+  return `<div class="hwrap"><div class="title">ПО ГОДИНАХ<span class="navs">${nav(-1, 'chevron_left', 'Попередні години')}${nav(1, 'chevron_right', 'Наступні години')}</span></div>
+    <div class="hours">${hours.map((h) => hourChip(h, rainRow, back)).join('')}${tempCurve(hours)}</div></div>`;
+};
 
 function weatherView() {
   const { loc, weather: w, search: s } = state;
@@ -278,6 +298,8 @@ function weatherView() {
   const c = w.current, ci = wInfo(c.code, c.day);
   const today = localNowKey(w.offset).slice(0, 10);
   const hours = upcomingHours(w);
+  const dLo = Math.min(...w.daily.map((d) => d.min)), dSpan = Math.max(...w.daily.map((d) => d.max)) - dLo || 1;
+  const pct = (t) => (((t - dLo) / dSpan) * 100).toFixed(1);
   return top + `
   <div class="stack">
     <section class="hero" style="--c:${ci.color}">
@@ -289,13 +311,13 @@ function weatherView() {
       </div>
       <div class="tiles">
         ${tile('water_drop', c.humidity + '%', 'Вологість', '#64B5F6')}
-        ${tile('air', round(c.wind) + ' м/с', 'Вітер ' + windDir(c.windDir), '#80CBC4')}
-        ${tile('speed', round(c.pressure), 'Тиск, гПа', '#FFB74D')}
+        ${tile('air', windDir(c.windDir) + ' ' + round(c.wind), 'Вітер, м/с', '#80CBC4')}
+        ${tile('speed', mmHg(c.pressure), 'мм рт. ст.', '#FFB74D')}
         ${tile('light_mode', hours[0]?.uv != null ? round(hours[0].uv) : '—', 'UV-індекс', uvColor(hours[0]?.uv ?? 0))}
       </div>
     </section>
-    ${hours.length ? `<section class="neu card"><div class="title">ПО ГОДИНАХ<span>${hours.length} год →</span></div>${hoursStrip(hours)}</section>` : ''}
-    <section class="neu card"><div class="title" style="--bar:#FFB74D">${w.daily.length} ДНІВ</div>
+    ${hours.length ? `<section class="neu card">${hoursStrip(hours)}</section>` : ''}
+    <section class="neu card"><div class="title" style="--bar:#FFB74D">${w.daily.length} ДНІВ</div><div class="days">
       ${w.daily.map((d, i) => {
         const di = wInfo(d.code);
         return `<button class="day" data-act="day" data-i="${i}">
@@ -303,9 +325,9 @@ function weatherView() {
           ${wIcon(di)}
           <span class="grow"><span class="ds muted">${esc(di.desc)}</span>
             ${d.sum > 0 ? `<span class="rain"><i class="ms">rainy</i>${d.sum.toFixed(1)} мм</span>` : ''}</span>
-          <span class="range"><span class="muted">${round(d.min)}°</span><b>${round(d.max)}°</b></span>
+          <span class="range"><span class="muted">${round(d.min)}°</span><i class="bar"><i style="left:${pct(d.min)}%;right:${(100 - pct(d.max)).toFixed(1)}%"></i></i><b>${round(d.max)}°</b></span>
         </button>`;
-      }).join('')}
+      }).join('')}</div>
     </section>
   </div>`;
 }
@@ -422,14 +444,33 @@ function openModal(html) {
 }
 function closeModal() { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; }
 
+const sheetHead = (icon, title, info, btn) => `<div class="row">${icon}<div class="grow"><div data-h style="font-size:18px;line-height:24px;font-weight:600">${title}</div>
+      <div class="muted">${esc(info.desc)}</div></div>${btn}</div>`;
+function hourModal(t, back) {
+  const h = state.weather?.hourly.find((x) => x.t === t);
+  if (!h) return;
+  const i = wInfo(h.code, h.day), fromDay = back != null;
+  openModal(`<div class="sheet neu" role="dialog" aria-label="Прогноз на годину">
+    ${sheetHead(wIcon(i, 'big'), `${hhmm(t)} · ${round(h.temp)}°`, { desc: `${i.desc}, ${fDate.format(dateUtc(t.slice(0, 10)))}` },
+      `<button class="circle neu" data-act="${fromDay ? 'day' : 'close'}" data-i="${back ?? ''}" aria-label="${fromDay ? 'Назад до дня' : 'Закрити'}"><span class="ms">${fromDay ? 'arrow_back' : 'close'}</span></button>`)}
+    <div class="tiles three">
+      ${tile('thermostat', val(h.feels, '°'), 'Відчувається', '#FFB74D')}
+      ${tile('air', val(h.wind, ' м/с'), 'Вітер', '#80CBC4')}
+      ${tile('water_drop', val(h.hum, '%'), 'Вологість', '#64B5F6')}
+      ${tile('rainy', val(h.pop, '%'), 'Опади', '#64B5F6')}
+      ${tile('light_mode', val(h.uv), 'UV-індекс', uvColor(h.uv ?? 0))}
+      ${tile('speed', mmHg(h.pres), 'мм рт. ст.', '#FFB74D')}
+    </div>
+  </div>`);
+}
+
 function dayModal(i) {
   const w = state.weather, d = w?.daily[i];
   if (!d) return;
-  const di = wInfo(d.code);
+  const di = wInfo(d.code), [weekday, date] = fFull.format(dateUtc(d.d)).split(', ');
   const hours = w.hourly.filter((h) => h.t.startsWith(d.d));
   openModal(`<div class="sheet neu" role="dialog" aria-label="Прогноз на день">
-    <div class="row"><div class="grow"><div data-h style="font-size:18px;font-weight:600">${cap(fFull.format(dateUtc(d.d)))}</div>
-      <div style="color:${tone(di.color)}">${esc(di.desc)}</div></div>${wIcon(di, 'big')}</div>
+    ${sheetHead(wIcon(di, 'big'), cap(weekday), { desc: `${date} · ${di.desc}` }, '<button class="circle neu" data-act="close" aria-label="Закрити"><span class="ms">close</span></button>')}
     <div class="tiles three">
       ${tile('arrow_upward', round(d.max) + '°', 'Максимум', '#FFB74D')}
       ${tile('arrow_downward', round(d.min) + '°', 'Мінімум', '#64B5F6')}
@@ -438,7 +479,7 @@ function dayModal(i) {
       ${tile('wb_twilight', hhmm(d.sunrise) || '—', 'Схід', '#FFD060')}
       ${tile('bedtime', hhmm(d.sunset) || '—', 'Захід', '#FF8866')}
     </div>
-    ${hours.length ? `<div class="title" style="margin-top:18px">ПО ГОДИНАХ<span>${hours.length} год →</span></div>${hoursStrip(hours)}` : ''}
+    ${hours.length ? `<div style="margin-top:18px">${hoursStrip(hours, i)}</div>` : ''}
   </div>`);
 }
 
@@ -509,6 +550,12 @@ document.addEventListener('click', (e) => {
     case 'settings': settingsModal(); break;
     case 'theme': applyTheme(el.dataset.id); settingsModal(); render(); break;
     case 'day': dayModal(Number(el.dataset.i)); break;
+    case 'hour': hourModal(el.dataset.t, el.dataset.back == null ? null : Number(el.dataset.back)); break;
+    case 'scroll': {
+      const strip = el.closest('.hwrap').querySelector('.hours');
+      strip.scrollBy({ left: Number(el.dataset.dir) * (strip.clientWidth + 8), behavior: 'smooth' });
+      break;
+    }
     case 'close': closeModal(); break;
     case 'tab': setTab(el.dataset.tab); break;
     case 'group': {
